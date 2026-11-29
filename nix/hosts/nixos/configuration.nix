@@ -197,7 +197,19 @@ in {
     # software video encoding in browser calls.
     power-profiles-daemon.enable = false;
     printing.enable = true;
-    pipewire.alsa.support32Bit = true;
+    pipewire = {
+      alsa.support32Bit = true;
+      # Keep Bluetooth headphones on A2DP; switch to HSP/HFP manually when the
+      # headset mic is needed. AAC (Apple/Beats native) ships with PipeWire's
+      # bluez5 codec plugins and is negotiated without extra settings.
+      wireplumber.extraConfig."51-bluetooth-a2dp" = {
+        "monitor.bluez.properties" = {
+          "bluez5.enable-sbc-xq" = true;
+          "bluez5.enable-hw-volume" = true;
+        };
+        "wireplumber.settings"."bluetooth.autoswitch-to-headset-profile" = false;
+      };
+    };
     blueman.enable = true;
     pcscd.enable = true;
   };
@@ -209,6 +221,7 @@ in {
       settings = {
         General = {
           Experimental = true;
+          FastConnectable = true;
         };
         Policy = {
           AutoEnable = true;
