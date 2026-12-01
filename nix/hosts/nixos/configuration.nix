@@ -244,15 +244,6 @@ in {
   programs = {
     gpu-screen-recorder.enable = true;
     nix-ld.enable = true;
-    steam = {
-      enable = true;
-      remotePlay.openFirewall = true;
-      dedicatedServer.openFirewall = true;
-      localNetworkGameTransfers.openFirewall = true;
-      gamescopeSession.enable = true;
-    };
-    gamescope.enable = true;
-    gamemode.enable = true;
     ssh.askPassword = pkgs.lib.mkForce "${pkgs.seahorse.out}/libexec/seahorse/ssh-askpass";
     _1password.enable = true;
     _1password-gui = {
@@ -345,7 +336,6 @@ in {
   };
 
   environment = {
-    sessionVariables.STEAM_FORCE_DESKTOPUI_SCALING = "1.5";
     systemPackages = with pkgs; [
       vim
       git

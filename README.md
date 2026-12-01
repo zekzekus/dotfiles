@@ -184,7 +184,7 @@ builder details, inputs, and where a change belongs.
 **`nixos` host** *(system level)*
 - PipeWire audio, Bluetooth, SDDM login, Plasma 6, Niri, and Hyprland sessions
 - Kanata key remapping (caps-lock as ctrl/esc)
-- Steam + Gamescope gaming, gpu-screen-recorder, v4l2loopback virtual camera
+- gpu-screen-recorder, v4l2loopback virtual camera
 - Flatpak (GeForce NOW), Podman (Docker-compatible)
 - Tailscale VPN, OpenSSH (reachable via Tailscale only)
 - 1Password (NixOS module + GUI polkit), xdg portals (KDE/Hyprland/GTK/GNOME)
