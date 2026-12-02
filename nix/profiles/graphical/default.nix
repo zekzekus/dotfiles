@@ -15,6 +15,7 @@
   imports =
     [
       ./acme.nix
+      ./awscli.nix
       ./ghostty.nix
       ./obsidian.nix
       ./zed-editor.nix

@@ -22,3 +22,8 @@ creation_rules:
       - age:
           - *mac-machine
           - *nixos
+  - path_regex: secrets/aws\.yaml$
+    key_groups:
+      - age:
+          - *mac-machine
+          - *nixos

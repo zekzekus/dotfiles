@@ -164,6 +164,7 @@ builder details, inputs, and where a change belongs.
 
 **`graphical` profile** *(opt-in -- any host with a display)*
 - Ghostty terminal, Obsidian (cross-platform)
+- AWS CLI with 1Password-sourced keys and MFA-protected role profiles
 - Linux adds: Amp desktop, Chromium, Zed, OBS Studio (PipeWire capture), Radicle, media viewers, helium and Grok Bot (x86_64), 1Password GUI autostart
 
 **`wayland` profile** *(opt-in -- Linux desktop, requires `graphical`)*
@@ -208,6 +209,7 @@ Hyprland, Stylix, and the other integrations locked in `flake.lock`. See the
 - [Maintenance](./nix/docs/maintenance.md) -- Apply changes, update dependencies, run checks, troubleshoot
 - [SSH and GPG Keys](./nix/docs/keys-setup.md) -- One-time key restore from 1Password, agents, signing
 - [sops Setup](./nix/docs/sops-setup.md) -- Encrypted secrets bootstrap & workflow (sops-nix, age)
+- [AWS CLI Setup](./nix/docs/aws-setup.md) -- 1Password keys, MFA-protected roles, encrypted ARNs
 - [Rex Setup](./nix/docs/rex-setup.md) -- Remote access to NixOS from the Mac
 
 ---

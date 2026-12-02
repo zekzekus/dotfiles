@@ -17,6 +17,8 @@ described below.
 - `flake.nix` — `sops-nix` flake input.
 - `nix/lib.nix` — adds `sops-nix.homeManagerModules.sops` to the base layer, so
   every host gets the `sops` module.
+- `nix/profiles/graphical/awscli.nix` — renders `~/.aws/config` from
+  `secrets/aws.yaml` (see [AWS CLI setup](./aws-setup.md)).
 - `nix/modules/programs/ssh.nix` — defines the `ssh-hosts` secret and the
   `Include`. Both are gated on `secrets/ssh-config` existing, so the repo
   evaluates cleanly before the secret is first created.
@@ -75,13 +77,14 @@ private backup off-machine; never commit it or send it through chat.
 2. Transfer **only the public `age1...` recipient** to a trusted machine that
    can already decrypt the applicable files. On that authorized machine, add a
    named key in `.sops.yaml` and add its alias to each applicable creation rule.
-   Both existing hosts need all three files below. A new host needing only SSH
+   Both existing hosts need all four files below. A new host needing only SSH
    metadata need not receive the account-wide Amp runner tokens.
 3. **On the authorized machine**, point `SOPS_AGE_KEY_FILE` at its existing key
    and rewrap every applicable file. For the existing full host setup:
 
    ```nu
    sops updatekeys secrets/ssh-config
+   sops updatekeys secrets/aws.yaml
    sops updatekeys secrets/amp-runner-personal.env
    sops updatekeys secrets/amp-runner-work.env
    ```
@@ -113,6 +116,7 @@ The explicit `sh` wrapper discards plaintext and preserves SOPS's exit status:
 
 ```nu
 sh -c 'sops decrypt secrets/ssh-config > /dev/null'
+sh -c 'sops decrypt secrets/aws.yaml > /dev/null'
 sh -c 'sops decrypt secrets/amp-runner-personal.env > /dev/null'
 sh -c 'sops decrypt secrets/amp-runner-work.env > /dev/null'
 ```
