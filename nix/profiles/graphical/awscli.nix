@@ -1,6 +1,6 @@
-# AWS CLI without plaintext credentials. Each profile assumes an MFA-protected
-# role, sourcing the IAM user's access key from 1Password on demand. Role and
-# MFA ARNs (they contain account IDs) live in sops; see docs/aws-setup.md.
+# AWS CLI without plaintext credentials: each IAM user's access key is read
+# from 1Password on demand and used only to assume MFA-protected roles. Role
+# and MFA ARNs (they contain account IDs) live in sops. See docs/aws-setup.md.
 # Graphical-only: `op` authenticates through the 1Password desktop app.
 {
   config,
@@ -11,19 +11,28 @@
   awsSopsFile = ../../../secrets/aws.yaml;
   hasAwsSecrets = builtins.pathExists awsSopsFile;
 
-  # One IAM user (key stored in 1Password) per account; `op` is the field-less
-  # item reference. Add accounts here and matching keys to secrets/aws.yaml.
+  # One IAM user per account, whose access key lives in 1Password (`op` is the
+  # field-less item reference) and may only assume the account's roles. Each
+  # role is a profile; its session name must be what the role's trust policy
+  # expects. secrets/aws.yaml holds `<account>/mfa-serial` and
+  # `<profile>/role-arn` for every entry here, or the build fails.
   accounts = {
     personal-hey = {
       op = "op://Personal/aws-personal-hey";
       region = "eu-central-1";
+      sessionName = config.home.username;
+      roles.personal-hey = {};
     };
-    # Enable once its IAM role, 1Password item, and sops keys exist; every
-    # account listed here must have keys in secrets/aws.yaml or the build fails.
-    # miracle-genesis = {
-    #   op = "op://Personal/aws-miracle-genesis";
-    #   region = "eu-central-1";
-    # };
+    # Roles are managed by the account's administrator.
+    miracle-genesis = {
+      op = "op://Personal/aws-miracle-genesis";
+      region = "eu-west-1";
+      sessionName = "zekeriya.koc";
+      roles = {
+        miracle-genesis = {};
+        miracle-genesis-ergo = {};
+      };
+    };
   };
 
   # credential_process helper. Uses `op` from PATH: on NixOS only the setgid
@@ -39,22 +48,33 @@
     '';
   };
 
-  secretName = name: field: "aws-${name}-${field}";
-  awsSecretFields = ["role-arn" "mfa-serial"];
+  secret = name: field: {
+    name = "aws-${name}-${field}";
+    value = {
+      sopsFile = awsSopsFile;
+      key = "${name}/${field}";
+    };
+  };
+  placeholder = name: field: config.sops.placeholder.${(secret name field).name};
 
-  awsConfig = lib.generators.toINI {} (lib.concatMapAttrs (name: account: {
-      # Long-lived key only: its IAM policy allows nothing but assuming the role.
+  awsConfig = lib.generators.toINI {} (lib.concatMapAttrs (name: account:
+    {
+      # Long-lived key only: its IAM policy allows nothing but assuming roles.
       "profile ${name}-user".credential_process = "${lib.getExe opCredentials} ${account.op}";
-      "profile ${name}" = {
-        source_profile = "${name}-user";
-        # Names the session in CloudTrail instead of botocore-session-<n>.
-        role_session_name = config.home.username;
-        role_arn = config.sops.placeholder.${secretName name "role-arn"};
-        mfa_serial = config.sops.placeholder.${secretName name "mfa-serial"};
-        inherit (account) region;
-      };
-    })
-    accounts);
+    }
+    // lib.mapAttrs' (profile: role:
+      lib.nameValuePair "profile ${profile}" ({
+          source_profile = "${name}-user";
+          role_session_name = account.sessionName;
+          role_arn = placeholder profile "role-arn";
+          mfa_serial = placeholder name "mfa-serial";
+          inherit (account) region;
+        }
+        // lib.optionalAttrs (role ? durationSeconds) {
+          duration_seconds = role.durationSeconds;
+        }))
+    account.roles)
+  accounts);
 in {
   programs.awscli.enable = true;
 
@@ -62,14 +82,10 @@ in {
     age.keyFile = "${config.home.homeDirectory}/.config/sops/age/keys.txt";
     defaultSymlinkPath = "${config.home.homeDirectory}/.cache/sops-nix/secrets";
     defaultSecretsMountPoint = "${config.home.homeDirectory}/.cache/sops-nix/secrets.d";
-    secrets = lib.listToAttrs (lib.concatMap (name:
-      map (field:
-        lib.nameValuePair (secretName name field) {
-          sopsFile = awsSopsFile;
-          key = "${name}/${field}";
-        })
-      awsSecretFields)
-    (lib.attrNames accounts));
+    secrets = lib.listToAttrs (lib.concatLists (lib.mapAttrsToList (name: account:
+      [(secret name "mfa-serial")]
+      ++ map (profile: secret profile "role-arn") (lib.attrNames account.roles))
+    accounts));
     templates."aws-config" = {
       content = awsConfig;
       path = "${config.home.homeDirectory}/.aws/config";

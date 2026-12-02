@@ -1,24 +1,31 @@
 # AWS CLI: 1Password keys + MFA-protected roles
 
 The `graphical` profile (`nix/profiles/graphical/awscli.nix`) installs AWS CLI
-v2 and renders `~/.aws/config`. No credentials file is written. Every account
-has two profiles:
+v2 and renders `~/.aws/config`. No credentials file is written. Each account
+has an IAM user whose access key is read from 1Password by
+`credential_process`, and one or more roles it may assume with MFA:
 
 | Profile | Credentials | Can do |
 | --- | --- | --- |
-| `<name>-user` | IAM user access key, read from 1Password by `credential_process` | Only `sts:AssumeRole` into the role |
-| `<name>` | Temporary STS credentials from assuming the role with an MFA code | The role's permissions |
+| `<account>-user` | IAM user access key | Only `sts:AssumeRole` into the roles |
+| one per role, e.g. `personal-hey`, `miracle-genesis`, `miracle-genesis-ergo` | Temporary STS credentials from assuming the role with an MFA code | The role's permissions |
 
-Use the role profile (`aws --profile personal-hey ...` or
+Use a role profile (`aws --profile personal-hey ...` or
 `$env.AWS_PROFILE = "personal-hey"`). The first call unlocks 1Password and asks
-for the MFA code; the CLI caches the role session (1 hour by default) in
-`~/.aws/cli/cache`. A leaked access key alone cannot do anything: the role's
-trust policy requires MFA.
+for the MFA code; the CLI caches each role session (1 hour unless the role sets
+`durationSeconds`) in `~/.aws/cli/cache`. A leaked access key alone cannot do
+anything: the roles' trust policies require MFA.
 
-Accounts are listed in the `accounts` attrset of the module (1Password item and
-region). The role and MFA ARNs contain account IDs, so they live in the
-sops-encrypted `secrets/aws.yaml` and are filled in at activation. The config is
-only rendered once that file exists and is Git-tracked.
+Accounts are listed in the `accounts` attrset of the module: 1Password item,
+region, the session name the roles expect (CloudTrail shows it; a role may
+reject any other), and the roles. The role and MFA ARNs contain account IDs, so
+they live in the sops-encrypted `secrets/aws.yaml` and are filled in at
+activation. The config is only rendered once that file exists and is
+Git-tracked.
+
+For accounts you administer, set up the IAM side yourself (step 1). For
+accounts managed by someone else (`miracle-genesis`), the administrator does
+it; ask them for missing permissions.
 
 ## 1. IAM, per account (AWS console)
 
@@ -92,15 +99,15 @@ with-env {
 ```
 
 ```yaml
-personal-hey:
+personal-hey:                # account: MFA device, and its role profile
   role-arn: arn:aws:iam::<ACCOUNT_ID>:role/<ROLE>
   mfa-serial: arn:aws:iam::<ACCOUNT_ID>:mfa/<DEVICE>
-miracle-genesis:
+miracle-genesis-ergo:        # further role profile
   role-arn: arn:aws:iam::<ACCOUNT_ID>:role/<ROLE>
-  mfa-serial: arn:aws:iam::<ACCOUNT_ID>:mfa/<DEVICE>
 ```
 
-Every account enabled in the module needs both keys, or the build fails. On
+Every account needs `<account>/mfa-serial` and every role profile
+`<profile>/role-arn`, or the build fails. On
 macOS, drop the `TMPDIR` line. Run any `jj` command (e.g. `jj st`) so the new
 file is tracked and visible to the flake, then apply the configuration with the
 usual `make nixos` / `make darwin`.
@@ -110,11 +117,13 @@ usual `make nixos` / `make darwin`.
 ```nu
 aws sts get-caller-identity --profile personal-hey
 aws sts get-caller-identity --profile miracle-genesis
+aws sts get-caller-identity --profile miracle-genesis-ergo
 aws s3 ls --profile personal-hey-user   # must fail with AccessDenied
 ```
 
-The first two print an `assumed-role/<ROLE>/...` ARN.
+Each role profile prints an `assumed-role/<ROLE>/<SESSION_NAME>` ARN.
 
-To add an account, add it to `accounts` in the module, its keys to
-`secrets/aws.yaml`, and its 1Password item. To rotate a key, create the new
-access key, update the 1Password item, verify, then delete the old key.
+To add an account or role, add it to `accounts` in the module and its ARNs to
+`secrets/aws.yaml`; a new account also needs its 1Password item. To rotate a
+key, create the new access key, update the 1Password item, verify, then delete
+the old key.
