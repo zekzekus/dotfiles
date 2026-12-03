@@ -25,8 +25,10 @@
         KeyRepeat = 2;
         InitialKeyRepeat = 15;
         AppleInterfaceStyleSwitchesAutomatically = true;
+        # Tracking speed for the built-in and Magic Trackpad, tuned in System
+        # Settings. 3.0 (slider max) makes acceleration too steep.
+        "com.apple.trackpad.scaling" = 2.5;
       };
-      ".GlobalPreferences"."com.apple.mouse.scaling" = 1.5;
       dock = {
         expose-group-apps = true;
         autohide = true;
@@ -54,8 +56,6 @@
       # No typed dock option exists for this; the swipe-up = Mission Control
       # gesture needs it enabled in the dock domain.
       "com.apple.dock".showMissionControlGestureEnabled = true;
-      # Faster tracking, shared by the built-in trackpad and Magic Trackpad.
-      NSGlobalDomain."com.apple.trackpad.scaling" = 3.0;
     };
   };
 
