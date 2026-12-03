@@ -22,6 +22,12 @@
 
     extraEnv = ''
       $env.GPG_TTY = (tty | str trim)
+
+      # Rex prepends its CLI directory, but the nix-darwin/NixOS environment
+      # loaded above resets PATH to a fixed list. Restore it inside Rex only.
+      if ($env.REX_BIN_DIR? | is-not-empty) {
+        $env.PATH = ($env.PATH | split row (char esep) | prepend $env.REX_BIN_DIR | uniq)
+      }
     '';
 
     extraConfig = ''
