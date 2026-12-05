@@ -46,8 +46,10 @@ $env.SOPS_AGE_KEY_FILE = ($env.HOME | path join ".config/sops/age/keys.txt")
 
 ### Reinstall an existing host
 
-Restore that host's backed-up `keys.txt` to `~/.config/sops/age/keys.txt` using
-your trusted backup/password manager. Create the parent directory if absent;
+Restore that host's backed-up `keys.txt` to `~/.config/sops/age/keys.txt`. Each
+host's file is a 1Password Document titled `sops-age-<host>` (`sops-age-nixos`,
+`sops-age-mac-machine`); download it from the 1Password web or app on a trusted
+device. Create the parent directory if absent;
 do not overwrite an existing key without identifying and backing it up first.
 Keep the directory mode `0700` and the key mode `0600`:
 
@@ -64,18 +66,20 @@ private backup off-machine; never commit it or send it through chat.
 ### Enroll a new host or replace a lost host key
 
 1. **On the new machine**, only if no key exists at that path, generate a unique
-   key and back it up securely:
+   post-quantum key and store the file as a 1Password Document titled
+   `sops-age-<host>`:
 
    ```nu
    mkdir ~/.config/sops/age
    chmod 700 ~/.config/sops/age
-   age-keygen -o ~/.config/sops/age/keys.txt
+   age-keygen -pq -o ~/.config/sops/age/keys.txt
    chmod 600 ~/.config/sops/age/keys.txt
    age-keygen -y ~/.config/sops/age/keys.txt
    ```
 
-2. Transfer **only the public `age1...` recipient** to a trusted machine that
-   can already decrypt the applicable files. On that authorized machine, add a
+2. Transfer **only the public `age1pq1...` recipient** (about 2,000 characters;
+   committing it in `.sops.yaml` is the simplest transfer) to a trusted machine
+   that can already decrypt the applicable files. On that authorized machine, add a
    named key in `.sops.yaml` and add its alias to each applicable creation rule.
    Both existing hosts need all four files below. A new host needing only SSH
    metadata need not receive the account-wide Amp runner tokens.
@@ -89,6 +93,8 @@ private backup off-machine; never commit it or send it through chat.
    sops updatekeys secrets/amp-runner-work.env
    ```
 
+   When the new key replaces a recipient, follow each `updatekeys` with
+   `sops rotate --in-place <file>` so the file also gets a new data key.
    Changing `.sops.yaml` alone does not change existing ciphertext recipients.
    `updatekeys` needs access to an already-authorized private key; it cannot run
    successfully using only the newly generated, unauthorized key.
@@ -173,8 +179,9 @@ same Linux user.
 
 ### Create the account credentials
 
-Create one access token in each account's
-[Amp security settings](https://ampcode.com/settings/security#access-token).
+Each account has one full-access key (`sgamp_...`), listed as the legacy token
+under [Settings → Access Tokens](https://ampcode.com/settings/access-tokens).
+Runners need that key: the CLI rejects scoped `amp_pat_...` access tokens.
 Treat these as account credentials, not directory-scoped permissions.
 
 Run the following on the NixOS host in a normal terminal or SSH session, not
@@ -283,9 +290,12 @@ No token values are needed for these checks. The tokens enter the runner
 processes' environment and may be inherited by their subprocesses; this setup
 does not provide user isolation.
 
-To rotate a token, edit its encrypted file, apply the configuration, restart
-`sops-nix.service`, and restart the corresponding runner. Verify the new token
-works before revoking the old one. Removing an age recipient does not revoke
+Rotating a key in Amp invalidates the old one immediately and shows the new one
+only once, so that account's runners on every host stay offline until each host
+has applied the new ciphertext. Rotate, copy the key, edit its encrypted file,
+apply the configuration, restart `sops-nix.service`, and restart the
+corresponding runner; then apply on the other host. A saved CLI login that uses
+the same key needs `amp login` again. Removing an age recipient does not revoke
 old tokens or erase ciphertext from repository history.
 
 ## macOS Amp runners
