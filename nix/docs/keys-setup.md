@@ -28,7 +28,7 @@ The private age key used by SOPS is a third, independent credential; see
 | --- | --- |
 | `nix/modules/programs/ssh.nix` | SSH config, Linux OpenSSH agent, macOS Keychain |
 | `nix/profiles/wayland/system.nix` | Disables GCR's competing SSH agent on NixOS desktops |
-| `nix/modules/programs/gpg.nix`, `git.nix` | gpg-agent and signing by default with key `6716516470AD2D7A` |
+| `nix/modules/programs/gpg.nix`, `git.nix` | gpg-agent and signing by default with key `2C96706D6F072125` |
 | `scripts/restore-keys` (`make keys`) | One-time copy of both keys from 1Password |
 | `nix/hosts/nixos/configuration.nix`, `nix/platforms/darwin/configuration.nix` | 1Password app and CLI |
 
@@ -61,7 +61,7 @@ Then test both in a fresh terminal:
 
 ```nu
 ssh -T git@github.com
-echo "test" | gpg --local-user 6716516470AD2D7A --clearsign
+echo "test" | gpg --local-user 2C96706D6F072125 --clearsign
 ```
 
 GitHub should say `Hi zekzekus! You've successfully authenticated...`. The
@@ -82,7 +82,7 @@ Choose unique titles or deliberately update existing items; do not create
 ambiguous copies:
 
 ```nu
-gpg --export-secret-keys --armor 6716516470AD2D7A | op document create - --title "GPG Private Key"
+gpg --export-secret-keys --armor 2C96706D6F072125 | op document create - --title "GPG Private Key"
 gpg --export-ownertrust | op document create - --title "GPG Ownertrust"
 ```
 

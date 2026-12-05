@@ -308,7 +308,7 @@ the applicable checklist below before calling a machine ready.
   session is not a reliable check of new environment settings.
 - Run `make keys` to [restore the SSH and GPG keys](docs/keys-setup.md#restore-keys-on-a-new-machine)
   from 1Password once, then test SSH and signing. Git signs by default with
-  `6716516470AD2D7A`; a successful switch does not supply either private key.
+  `2C96706D6F072125`; a successful switch does not supply either private key.
   Restore file-based SSH keys referenced by the encrypted host list separately
   with private permissions (`~/.ssh/keys`, mode `0700`; key files mode `0600`).
 - Confirm [age decryption](docs/sops-setup.md#verify-decryption-without-printing-secrets)

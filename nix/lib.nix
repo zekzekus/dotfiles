@@ -23,7 +23,7 @@
 
     userFullName = "Zekeriya Koc";
     userEmail = "zekzekus@gmail.com";
-    gpgKey = "6716516470AD2D7A";
+    gpgKey = "2C96706D6F072125";
 
     sessionVariables = {
       AMP_NO_GIT_SETUP = "1";
