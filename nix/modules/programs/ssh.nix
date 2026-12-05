@@ -22,18 +22,24 @@ in {
     # `Include` is a no-op until sops renders the file at activation; OpenSSH
     # silently ignores a missing include, so this is safe even mid-bootstrap.
     includes = lib.optional hasSshHosts sshHostsPath;
-    # The first use in a login session asks for the key passphrase and loads
-    # the key into the agent; later uses do not prompt.
-    settings."*" =
-      {
-        AddKeysToAgent = "yes";
-      }
-      // lib.optionalAttrs isDarwin {
-        # Apple's ssh keeps the passphrase in the login Keychain, so it also
-        # survives reboots. Nix OpenSSH (e.g. in dev shells) lacks the option.
-        IgnoreUnknown = "UseKeychain";
-        UseKeychain = "yes";
-      };
+    settings = {
+      # GitHub also offers Ed25519 and ECDSA P-256 host keys. Authenticate it
+      # by its RSA host key only, so a forged 256-bit curve key is refused.
+      "github.com".HostKeyAlgorithms = ["rsa-sha2-512" "rsa-sha2-256"];
+
+      # The first use in a login session asks for the key passphrase and loads
+      # the key into the agent; later uses do not prompt.
+      "*" =
+        {
+          AddKeysToAgent = "yes";
+        }
+        // lib.optionalAttrs isDarwin {
+          # Apple's ssh keeps the passphrase in the login Keychain, so it also
+          # survives reboots. Nix OpenSSH (e.g. in dev shells) lacks the option.
+          IgnoreUnknown = "UseKeychain";
+          UseKeychain = "yes";
+        };
+    };
   };
 
   # Linux: plain OpenSSH agent as a user service. The module exports
