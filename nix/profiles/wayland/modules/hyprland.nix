@@ -58,6 +58,8 @@
         "float true, match:class .blueman-manager-wrapped"
         "float true, match:class nemo"
         "size 1200 700, match:class nemo"
+        "float true, match:class ^(com.onepassword.OnePassword)$"
+        "size 1200 700, match:class ^(com.onepassword.OnePassword)$"
         "float true, match:class org.pulseaudio.pavucontrol"
         "size 1000 450, match:class org.pulseaudio.pavucontrol"
 
@@ -168,6 +170,7 @@
         "$mod, Q, killactive"
         "$mod CTRL, R, exec, ${common.dotfilesDir}/scripts/cycle-layout"
         "$mod, E, exec, uwsm-app -- nemo"
+        "$mod, P, exec, uwsm-app -- 1password"
         "$mod SHIFT CTRL, M, exit"
 
         # Scrolling-layout column controls (niri-parity)
