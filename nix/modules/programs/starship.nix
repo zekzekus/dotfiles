@@ -22,10 +22,15 @@ _: {
         jj_modules = "$jj_bookmark$jj_change\${custom.jj_description}$jj_metrics$jj_status";
       };
 
-      # Match `jj log`: 8-char change ID.
-      jj_change.change_hash_length = 8;
+      # Match `jj log`: 8-char change and commit IDs.
+      jj_change = {
+        format = "$change $commit ";
+        change_hash_length = 8;
+        commit_hash_length = 8;
+      };
 
       jj_status = {
+        hidden = "⊘";
         added = "+$count";
         deleted = "✘$count";
         modified = "~$count";
