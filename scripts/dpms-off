@@ -3,5 +3,5 @@
 if [ -n "$NIRI_SOCKET" ]; then
     niri msg action power-off-monitors
 elif [ -n "$HYPRLAND_INSTANCE_SIGNATURE" ]; then
-    hyprctl dispatch dpms off
+    hyprctl dispatch 'hl.dsp.dpms({ action = "off" })'
 fi
