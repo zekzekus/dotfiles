@@ -84,7 +84,7 @@ Review the lock/pin diff, run the relevant checks/build, then apply the target
 configuration deliberately. Updating files alone does not install new versions.
 Review `nix/temporary-overlays.nix` during nixpkgs updates: remove a workaround
 only after a successful affected-platform build with upstream checks restored,
-not merely an evaluation. The picosvg override's comment specifies its recheck.
+not merely an evaluation.
 
 ### Amp desktop on Linux
 

@@ -19,18 +19,6 @@ _: prev: {
           );
         };
     });
-  python3Packages = prev.python3Packages.overrideScope (
-    _: pyPrev: {
-      # Legacy picosvg test disable: the original failing test/platform and
-      # upstream issue were not recorded. Do not infer that it is still needed.
-      # Review by building python3Packages.picosvg with doCheck = true on Linux
-      # and Darwin; remove this override if both pass, otherwise record the
-      # reproduced failure and upstream reference here.
-      picosvg = pyPrev.picosvg.overridePythonAttrs {
-        doCheck = false;
-      };
-    }
-  );
   # Workaround: direnv's checkPhase hangs in the Nix sandbox on macOS
   # (test/scenarios/* spawns shells / watches dirs that deadlock).
   # Disable tests on Darwin until upstream fixes the test suite.
