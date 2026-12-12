@@ -1,10 +1,10 @@
 {pkgs}: let
   pname = "helium";
-  version = "0.22.7.1";
+  version = "0.23.1.1";
 
   src = pkgs.fetchurl {
     url = "https://github.com/imputnet/helium-linux/releases/download/${version}/helium-${version}-x86_64.AppImage";
-    hash = "sha256-3j75w3LG5p3eQM7SW8eG/z0/HmMDjElBF4wHDYqscD8=";
+    hash = "sha256-wnixBfFwhBQCVGAizUwTXXyxfsbfLhK9olcHcfwMsLY=";
   };
 
   appimageContents = pkgs.appimageTools.extract {
