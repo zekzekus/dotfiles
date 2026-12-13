@@ -53,5 +53,4 @@ vim.api.nvim_create_autocmd('TermOpen', {
 })
 
 vim.g.netrw_liststyle = 3
-vim.g.zek_has_replied = false
 vim.g.neo_tree_remove_legacy_commands = 1

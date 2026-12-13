@@ -1,5 +1,4 @@
 return {
-  cmd = { "nixd" },
   settings = {
     nixd = {
       nixpkgs = {

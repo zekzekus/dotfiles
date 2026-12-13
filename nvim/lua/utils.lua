@@ -12,14 +12,6 @@ M.prequire = function(plugin, verbose)
   print(errmsg)
 end
 
-M.default_config = function(plugin)
-  local plug = M.prequire(plugin)
-  if not plug then
-    return
-  end
-  plug.setup({})
-end
-
 local vimfn = vim.fn
 
 M.open_junkfile = function(ext)

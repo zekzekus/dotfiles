@@ -3,7 +3,6 @@ local opt = vim.opt
 
 opt.shell = '/usr/bin/env bash'
 opt.number = true
-opt.hidden = true
 opt.signcolumn='number'
 opt.cursorline = true
 opt.modeline = false
@@ -12,7 +11,6 @@ opt.splitright = true
 opt.wildignorecase = true
 opt.ignorecase = true
 opt.smartcase = true
-opt.hlsearch = true
 opt.foldmethod = 'indent'
 opt.foldlevel = 99
 opt.tags:append('.git/tags_file')

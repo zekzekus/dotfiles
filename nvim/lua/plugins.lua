@@ -22,7 +22,8 @@ return {
   { 'lewis6991/gitsigns.nvim',        config = true, },
   { 'ellisonleao/glow.nvim',          config = true, },
   { 'radenling/vim-dispatch-neovim',  dependencies = 'tpope/vim-dispatch', },
-  { 'SmiteshP/nvim-navic',            dependencies = 'neovim/nvim-lspconfig', },
+  'neovim/nvim-lspconfig',
+  'SmiteshP/nvim-navic',
 
   {
     'folke/zen-mode.nvim',
@@ -87,31 +88,13 @@ return {
     dependencies = { 'rafamadriz/friendly-snippets' },
     version = '1.*',
     opts = {
-      keymap = { preset = 'default' },
-
-      appearance = {
-        nerd_font_variant = 'mono'
-      },
-
       completion = {
         menu = { auto_show = false },
-        documentation = {
-          auto_show = false
-        }
       },
-
       enabled = function()
-        local disabled_filetypes = { gitcommit = true, jjdescription = true }
-        return not disabled_filetypes[vim.bo.filetype]
+        return vim.bo.filetype ~= 'gitcommit' and vim.bo.filetype ~= 'jjdescription'
       end,
-
-      sources = {
-        default = { 'lsp', 'path', 'snippets', 'buffer' },
-      },
-
-      fuzzy = { implementation = "prefer_rust_with_warning" }
     },
-    opts_extend = { "sources.default" }
   },
 
   {
