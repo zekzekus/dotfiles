@@ -37,6 +37,7 @@ local Statusline = {
   Git,
   Dirname,
   Align,
+  p.lsp,
   LspError,
   LspWarning,
   Whitespace,

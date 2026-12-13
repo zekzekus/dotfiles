@@ -104,6 +104,61 @@ M.create_part = function(item_fn, class)
   }
 end
 
+local missing = {}
+vim.api.nvim_create_autocmd({ 'BufEnter', 'FileType', 'DirChanged' }, {
+  callback = function() missing = {} end,
+})
+vim.api.nvim_create_autocmd({ 'LspAttach', 'LspDetach' }, {
+  callback = function() vim.schedule(vim.cmd.redrawstatus) end,
+})
+
+local function lsp_states()
+  local states = { ready = {}, starting = {}, missing = {}, idle = {} }
+  local active = {}
+  -- Include clients waiting for the server's initialize response.
+  for _, client in ipairs(vim.lsp.get_clients({ bufnr = 0, _uninitialized = true })) do
+    active[client.name] = client.initialized and 'ready' or active[client.name] or 'starting'
+  end
+  for name, state in pairs(active) do
+    table.insert(states[state], name)
+  end
+
+  -- Either Nix server is sufficient; Python's ty and ruff are complementary.
+  if vim.bo.filetype == 'nix' and (active.nil_ls or active.nixd) then
+    return states
+  end
+  for _, config in ipairs(vim.lsp.get_configs({ enabled = true, filetype = vim.bo.filetype })) do
+    if not active[config.name] then
+      if missing[config.name] == nil then
+        missing[config.name] = type(config.cmd) == 'table' and vim.fn.executable(config.cmd[1]) == 0
+      end
+      table.insert(missing[config.name] and states.missing or states.idle, config.name)
+    end
+  end
+  return states
+end
+
+local function lsp_group(state, icon, color)
+  return {
+    provider = function(self)
+      local names = self.servers[state]
+      if #names == 0 then return '' end
+      table.sort(names)
+      return fmt(' %s %s ', icon, table.concat(names, ','))
+    end,
+    hl = { fg = color.guifg, bg = color.guibg },
+  }
+end
+
+M.lsp = {
+  condition = function() return vim.bo.buftype == '' and vim.bo.filetype ~= '' end,
+  init = function(self) self.servers = lsp_states() end,
+  lsp_group('ready', '●', main_theme.high.active),
+  lsp_group('starting', '◐', main_theme.high.inactive),
+  lsp_group('idle', '○', main_theme.high.inactive),
+  lsp_group('missing', '○', main_theme.warning.active),
+}
+
 local function get_diagnostic(prefix, severity)
   local count = vim.diagnostic.count(0)[severity] or 0
   return count > 0 and fmt('%s:%d', prefix, count) or ''
