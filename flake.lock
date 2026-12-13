@@ -416,11 +416,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797041770,
-        "narHash": "sha256-4yem23S/QDn7uEUEgQXK1x04zxxgkmg4/+Fo13JIYSg=",
+        "lastModified": 1797140568,
+        "narHash": "sha256-t2tn7+od0xiezzaGsAtG+5+IJjkTwW5INdcSMD3ubcs=",
         "owner": "basecamp",
         "repo": "hey-cli",
-        "rev": "a43085ba0a9845dceac78c1d5724723ba528e49d",
+        "rev": "9eb3d68f58ba20eaabbeeb6846812b6fbba34c0f",
         "type": "github"
       },
       "original": {
@@ -436,11 +436,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797038586,
-        "narHash": "sha256-BAeblF1vhRSieACIPO/f7nRQf3Sg+SjUnzUfTohkbkg=",
+        "lastModified": 1797138132,
+        "narHash": "sha256-Pxvay1c8AFqkWxksNkV3MF1vt8HlNSbP+hqBeVnub4U=",
         "owner": "nix-community",
         "repo": "home-manager",
-        "rev": "0b24159c6be524bdfa9f757e679c3d3f35cae85e",
+        "rev": "e07373d2912055ee814b53067971ab098ac153d6",
         "type": "github"
       },
       "original": {
@@ -526,11 +526,11 @@
         "xdph": "xdph"
       },
       "locked": {
-        "lastModified": 1797074390,
-        "narHash": "sha256-l+X7gkxU1WqyGvQl94STfIJpCTDcKF7cEdt6JWZsJIU=",
+        "lastModified": 1797184303,
+        "narHash": "sha256-YVQNlEFuOw6YnN9MVZ0iixIXSAyPK3gnc9NiDZxq3d0=",
         "owner": "hyprwm",
         "repo": "Hyprland",
-        "rev": "8517a7a5e2599b3393789b194f68833d4ce6e333",
+        "rev": "21e2b09253d89923b02a515be9980e1569f16cca",
         "type": "github"
       },
       "original": {
@@ -825,11 +825,11 @@
         "systems": "systems_2"
       },
       "locked": {
-        "lastModified": 1797070823,
-        "narHash": "sha256-/B+y7dI1eHfbuZ7MEiYqpQCgeBhGR4QiaCD9+ceXsrM=",
+        "lastModified": 1797151152,
+        "narHash": "sha256-UImoV5FV4aukterQMq4jKYE2kC90qw8UqGq39qScArc=",
         "owner": "numtide",
         "repo": "llm-agents.nix",
-        "rev": "58a16a31ac76f5b75393c8351f836236ea570650",
+        "rev": "74eb504725e496cc94f6b8d9092ec09bda4a009e",
         "type": "github"
       },
       "original": {
@@ -867,11 +867,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797049287,
-        "narHash": "sha256-/yr7V0tJzNGnTlTKwgC9R4iTCGrxPJGntqD9C9vg/Qw=",
+        "lastModified": 1797128794,
+        "narHash": "sha256-amLPYDVKrfowdE02xQ+YUFSn2QRn4NUXAwZWQIaOyL4=",
         "owner": "LnL7",
         "repo": "nix-darwin",
-        "rev": "7204741c725648d4b954553c856139a7569a379f",
+        "rev": "0f13334274c6c670d300fbe7d1fef7d806e43465",
         "type": "github"
       },
       "original": {
