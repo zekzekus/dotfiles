@@ -1,109 +1,39 @@
-local vim = vim
+local map = vim.keymap.set
+local silent = { silent = true }
 
-local function map_group(group)
-  local prefix = group.prefix or ''
+-- Files and buffers
+map('n', { '<leader>ff', '<leader><space>', 'ff' }, '<cmd>Telescope find_files theme=dropdown previewer=false<cr>', silent)
+map('n', '<leader>fj', '<cmd>Telescope find_files theme=dropdown cwd=~/.cache/junkfile prompt_title=Junkfiles<cr>', silent)
+map('n', '<leader>fs', '<cmd>w<cr>', silent)
+map('n', '<leader>fW', [[<cmd>%s/\s\+$//<cr>:let @/=''<cr>]], silent)
+map('n', '<leader>ft', '<cmd>Neotree left toggle<cr>', silent)
+map('n', '<leader>fT', '<cmd>TagbarToggle<cr>', silent)
+map('n', '<leader>op', '<cmd>Neotree float toggle<cr>', silent)
+map('n', '<leader>bb', '<cmd>Telescope buffers theme=dropdown previewer=false<cr>', silent)
+map('n', '<leader>bd', '<cmd>bdelete<cr>', silent)
+map('n', { '<leader><tab>', '<leader>`' }, '<cmd>b#<cr>', silent)
+map('n', '<leader>qq', '<cmd>SmartClose<cr>', silent)
 
-  for _, mapping in ipairs(group) do
-    vim.keymap.set(
-      mapping.mode or 'n',
-      prefix .. mapping[1],
-      mapping[2],
-      vim.tbl_extend('force', { silent = true }, mapping.options or {})
-    )
-  end
-end
+-- Version control
+map('n', '<leader>gg', '<cmd>Neogit<cr>', silent)
+map('n', '<leader>jj', '<cmd>Neojj<cr>', silent)
 
-local files = {
-  name = 'Files',
-  prefix = '<leader>f',
-  { 'f', [[<cmd>Telescope find_files theme=dropdown previewer=false<cr>]] },
-  { 'j', [[<cmd>Telescope find_files theme=dropdown cwd=~/.cache/junkfile prompt_title=Junkfiles<cr>]] },
-  { 's', [[<cmd>w<cr>]] },
-  { 'W', [[<cmd>%s/\s\+$//<cr>:let @/=''<cr>]] },
-  { 't', [[<cmd>Neotree left toggle<cr>]] },
-  { 'T', [[<cmd>TagbarToggle<cr>]] },
-}
+-- Search and navigation
+map('n', '<leader>/', ':Zgrep<space>')
+map('n', '<leader>*', ':Zgrep<space><c-r><c-w><cr>', silent)
+map('n', '<leader>ss', '<cmd>Telescope ctags_outline outline<cr>', silent)
+map('n', '<leader>sS', '<cmd>Telescope lsp_document_symbols<cr>', silent)
+map('n', '<leader>sl', '<cmd>Telescope current_buffer_fuzzy_find previewer=false<cr>', silent)
+map('n', 'gd', '<cmd>Telescope lsp_definitions<cr>', silent)
+map('n', '<leader>dd', '<cmd>Telescope diagnostics bufnr=0 previewer=false<cr>', silent)
+map('n', '<leader>dD', '<cmd>Telescope diagnostics<cr>', silent)
+map('n', 'n', 'nzzzv', silent)
+map('n', 'N', 'Nzzzv', silent)
+map('n', '<bs>', function()
+  vim.cmd.nohlsearch()
+  vim.api.nvim_buf_clear_namespace(0, vim.api.nvim_create_namespace('nvim.multicursor'), 0, -1)
+end, silent)
+map('n', '<leader>V', 'V`]', silent)
 
-local git = {
-  name = 'Git',
-  prefix = '<leader>g',
-  { 'g', [[<cmd>Neogit<cr>]]}
-}
-
-local jj = {
-  name = 'Jujutsu',
-  prefix = '<leader>j',
-  { 'j', [[<cmd>Neojj<cr>]] },
-}
-
-local floatings = {
-  name = 'Floating',
-  prefix = '<leader>o',
-  { 'p', [[<cmd>Neotree float toggle<cr>]] },
-}
-
-local buffers = {
-  name = 'Buffers',
-  prefix = '<leader>',
-  { 'bb',     [[<cmd>Telescope buffers theme=dropdown previewer=false<cr>]] },
-  { 'bd',     [[<cmd>bdelete<cr>]] },
-  { '<tab>', [[<cmd>b#<cr>]] },
-  { '`',     [[<cmd>b#<cr>]] },
-}
-
-local search = {
-  name = 'Search',
-  prefix = '<leader>',
-  { '/', options = { silent = false }, [[:Zgrep<space>]] },
-  { '*',  [[:Zgrep<space><c-r><c-w><cr>]] },
-  { 'ss', [[<cmd>Telescope ctags_outline outline<cr>]] },
-  { 'sS', [[<cmd>Telescope lsp_document_symbols<cr>]] },
-  { 'sl', [[<cmd>Telescope current_buffer_fuzzy_find previewer=false<cr>]] },
-}
-
-local lsp = {
-  name = 'LSP',
-  { 'gd', [[<cmd>Telescope lsp_definitions<cr>]]},
-}
-
-local others = {
-  name = 'Others',
-  prefix = '<leader>',
-  { '<space>', [[<cmd>Telescope find_files theme=dropdown previewer=false<cr>]] },
-  { 'dd',      [[<cmd>Telescope diagnostics bufnr=0 previewer=false<cr>]]},
-  { 'dD',      [[<cmd>Telescope diagnostics<cr>]]},
-  { 'qq',      [[<cmd>SmartClose<cr>]] },
-  { 'V',       'V`]' },
-}
-
-local misc = {
-  name = 'Misc.',
-  { 'ff', [[<cmd>Telescope find_files theme=dropdown previewer=false<cr>]] },
-  { 'n',    [[nzzzv]] },
-  { 'N',    [[Nzzzv]] },
-  { '<bs>', [[<cmd>nohlsearch<cr>]] },
-  { 'cn',   [[*``cgn]] },
-  { 'cN',   [[*``cgN]] },
-  { 'cq',   [[:call zek#setup_cr()<CR>*``qz]] },
-  { 'cQ',   [[:call zek#setup_cr()<CR>#``qz]] },
-  { 'cn',   [[g:mc . '``cgn']], mode = 'v', options = { expr = true } },
-  { 'cN',   [[g:mc . '``cgN']], mode = 'v', options = { expr = true } },
-  { 'cq',   [[:\<C-u>call zek#setup_cr()\<CR>' . 'gv' . g:mc . '``qz]], mode = 'v', options = { expr = true } },
-  { 'cQ',   [[:\<C-u>call zek#setup_cr()\<CR>' . 'gv' . substitute(g:mc, '/', '?', 'g') . '``qz]], mode = 'v', options = { expr = true } },
-  { '<c-n>', [[<down>]], mode = 'c', options = { silent = false } },
-  { '<c-p>', [[<up>]], mode = 'c', options = { silent = false } },
-}
-
-for _, group in ipairs({
-  files,
-  git,
-  jj,
-  floatings,
-  buffers,
-  search,
-  lsp,
-  others,
-  misc,
-}) do
-  map_group(group)
-end
+map('c', '<c-n>', '<down>')
+map('c', '<c-p>', '<up>')

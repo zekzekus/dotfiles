@@ -14,8 +14,8 @@ opt.smartcase = true
 opt.foldmethod = 'indent'
 opt.foldlevel = 99
 opt.tags:append('.git/tags_file')
-opt.undodir = vim.fn.getenv('HOME') .. '/.nvimtmp'
-opt.directory = vim.fn.getenv('HOME') .. '/.nvimtmp'
+opt.undodir = '~/.nvimtmp'
+opt.directory = '~/.nvimtmp'
 opt.completeopt = 'menuone,noinsert,noselect'
 opt.showbreak = '↪ '
 opt.listchars  =  'tab:│ ,eol:↵,nbsp:␣,trail:⋅,extends:⟩,precedes:⟨,space:⋅'
