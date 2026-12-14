@@ -298,6 +298,7 @@ in {
           "i2c"
           "plugdev"
           "kvm"
+          "dialout"
         ];
         packages = with pkgs; [
           fish
