@@ -261,6 +261,29 @@ if $runtime; then
   # sops-nix is a successful, inactive oneshot on Linux. Check its actual
   # output rather than demanding a running daemon or printing its contents.
   private_file 'Rendered SSH hosts' "$configured_home/.ssh/config.d/hosts" error
+  if [[ "$os" == Darwin ]]; then
+    sops_cache="$configured_home/.cache/sops-nix"
+    if [[ ! -d "$sops_cache" ]]; then
+      warn 'SOPS cache directory: missing (activate macOS configuration first).'
+    else
+      sops_cache_mode=$(/usr/bin/stat -f '%Lp' "$sops_cache")
+      if [[ "$sops_cache_mode" == 700 ]]; then
+        ok 'SOPS cache directory: private permissions (0700)'
+      else
+        error "SOPS cache directory: expected mode 0700, found $sops_cache_mode."
+      fi
+      if [[ -f "$sops_cache/.metadata_never_index" ]]; then
+        ok 'SOPS cache directory: Spotlight indexing disabled'
+      else
+        warn 'SOPS cache directory: .metadata_never_index absent (rerun make darwin).'
+      fi
+      if [[ -x /usr/bin/xattr ]] && /usr/bin/xattr -p com.apple.metadata:com_apple_backup_excludeItem "$sops_cache" >/dev/null 2>&1; then
+        ok 'SOPS cache directory: excluded from Time Machine'
+      else
+        warn 'SOPS cache directory: Time Machine exclusion absent (rerun make darwin).'
+      fi
+    fi
+  fi
   # macOS uses its built-in launchd agent; Linux runs the managed OpenSSH one.
   [[ "$os" == Darwin ]] || running_service ssh-agent warn
   # These two existing personal hosts enable runners. New-host examples do not;

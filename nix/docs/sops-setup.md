@@ -314,7 +314,12 @@ guide's directory restoration before activation. Restoring the Mac's original
 authorized key needs no recipient changes; a new key needs authorized-machine
 rewrapping of every applicable file.
 
-SOPS publishes mode-`0600` dotenv files through the Mac's configured SOPS paths.
+SOPS publishes mode-`0600` dotenv files through the Mac's configured SOPS paths
+under `~/.cache/sops-nix` (where `sops-install-secrets` mounts an HFS+ RAM disk
+at `secrets.d`). Darwin activation enforces mode `0700` on `~/.cache/sops-nix`
+and `~/Library/Logs/SopsNix`, sets `Umask = 63` (`0077`) on the `sops-nix`
+LaunchAgent, drops `.metadata_never_index` to block Spotlight, and runs
+`tmutil addexclusion` so Time Machine skips `~/.cache/sops-nix`.
 Each runner reads exactly one nonempty `AMP_API_KEY=` assignment; keep its value
 unquoted, without comments or additional assignments. The value is read as
 literal data, never executed as shell code. Missing or malformed credentials
