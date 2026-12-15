@@ -27,12 +27,15 @@
   home.packages = with pkgs;
     [
       llm-agents.amp-desktop
+      llm-agents.claude-desktop
+      chatgpt
       appimage-run
       showmethekey
       droidcam
       cameractrls-gtk4
     ]
     ++ lib.optionals (pkgs.stdenv.hostPlatform.system == "x86_64-linux") [
+      slack
       (callPackage ../../../modules/packages/amp-acp.nix {})
       (callPackage ../../../modules/packages/grokbot.nix {})
       (callPackage ../../../modules/packages/helium.nix {})
