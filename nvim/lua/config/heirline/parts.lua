@@ -1,7 +1,8 @@
 local prequire = require('utils').prequire
 
 local common      = prequire('hardline.common')
-local main_theme  = prequire('config.heirline.zekus_theme_light')
+local dark_theme  = prequire('config.heirline.zekus_theme')
+local light_theme = prequire('config.heirline.zekus_theme_light')
 local conditions  = prequire('heirline.conditions')
 
 local fmt = string.format
@@ -9,6 +10,10 @@ local fmt = string.format
 local M = {}
 
 local vim = vim
+
+local function current_theme()
+  return vim.o.background == 'light' and light_theme or dark_theme
+end
 
 M.get_filename = function()
   return vim.fn.expand('%:~:.')
@@ -85,19 +90,20 @@ M.create_part = function(item_fn, class)
       self.mode = common.modes[vim.fn.mode()] or common.modes['?']
     end,
     hl = function(self)
+      local theme = current_theme()
       local state = 'active'
       if class == 'mode' then
         state = self.mode.state
       end
       if conditions.is_active() then
         return {
-          fg = main_theme[class][state]['guifg'],
-          bg = main_theme[class][state]['guibg'],
+          fg = theme[class][state]['guifg'],
+          bg = theme[class][state]['guibg'],
         }
       else
         return {
-          fg = main_theme[class]['inactive']['guifg'],
-          bg = main_theme[class]['inactive']['guibg'],
+          fg = theme[class]['inactive']['guifg'],
+          bg = theme[class]['inactive']['guibg'],
         }
       end
     end
@@ -138,7 +144,7 @@ local function lsp_states()
   return states
 end
 
-local function lsp_group(state, icon, color)
+local function lsp_group(state, icon, class, group_state)
   return {
     provider = function(self)
       local names = self.servers[state]
@@ -146,17 +152,20 @@ local function lsp_group(state, icon, color)
       table.sort(names)
       return fmt(' %s %s ', icon, table.concat(names, ','))
     end,
-    hl = { fg = color.guifg, bg = color.guibg },
+    hl = function()
+      local color = current_theme()[class][group_state]
+      return { fg = color.guifg, bg = color.guibg }
+    end,
   }
 end
 
 M.lsp = {
   condition = function() return vim.bo.buftype == '' and vim.bo.filetype ~= '' end,
   init = function(self) self.servers = lsp_states() end,
-  lsp_group('ready', '●', main_theme.high.active),
-  lsp_group('starting', '◐', main_theme.high.inactive),
-  lsp_group('idle', '○', main_theme.high.inactive),
-  lsp_group('missing', '○', main_theme.warning.active),
+  lsp_group('ready', '●', 'high', 'active'),
+  lsp_group('starting', '◐', 'high', 'inactive'),
+  lsp_group('idle', '○', 'high', 'inactive'),
+  lsp_group('missing', '○', 'warning', 'active'),
 }
 
 local function get_diagnostic(prefix, severity)

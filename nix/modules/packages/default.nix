@@ -7,6 +7,7 @@
   home.packages = with pkgs; [
     # terminal tools
     bfs
+    fzf
     gdu
     universal-ctags
     wget

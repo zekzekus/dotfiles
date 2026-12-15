@@ -159,7 +159,7 @@ builder details, inputs, and where a change belongs.
 - tmux with tmuxinator
 - Git with delta, difftastic, lazygit, jujutsu (jj), lazyjj, jjui
 - direnv, atuin (shell history), zoxide, yazi
-- ripgrep, fd, bat, btop, fastfetch
+- ripgrep, fd, fzf, bat, btop, fastfetch
 - SSH via the OpenSSH agent, GPG signing, and an encrypted SSH host list (sops-nix)
 - devenv
 

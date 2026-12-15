@@ -38,7 +38,7 @@ M.listinfos =  function()
   local loclistlen = #vimfn.getloclist(vimfn.winnr())
   local loclist = ''
   if loclistlen > 0 then
-    loclist = 'L:' .. tostring(qflistlen)
+    loclist = 'L:' .. tostring(loclistlen)
   end
 
   if qflistlen > 0 and loclistlen > 0 then
