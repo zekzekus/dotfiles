@@ -115,6 +115,7 @@ make home          # Switch standalone Home Manager (Linux; not used on Darwin)
 make darwin        # Rebuild nix-darwin + integrated Home Manager (macOS only)
 make nixos         # Rebuild NixOS + integrated Home Manager (NixOS only)
 make update        # Update flake inputs + pinned package versions
+make brew-upgrade  # Upgrade outdated Homebrew casks and App Store apps (macOS)
 make check         # Nix lint/format, script tests, and configuration evaluation
 make fmt           # Format all Nix files with alejandra
 ```
@@ -179,7 +180,7 @@ builder details, inputs, and where a change belongs.
 - JankyBorders for window highlights (opt-in, currently disabled)
 - Karabiner-Elements key remapping
 - Hammerspoon automation
-- Homebrew integration via nix-homebrew (Raycast, Zed, 1Password)
+- GUI apps as declared Homebrew casks via nix-homebrew (Amp, Claude, ChatGPT, Zed, Delta, Raycast, 1Password, Slack, Tailscale, …) plus Whisper Notes from the App Store
 - Touch ID for sudo
 
 **`nixos` host** *(system level)*

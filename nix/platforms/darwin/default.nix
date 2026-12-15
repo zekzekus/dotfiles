@@ -12,6 +12,7 @@
   home = {
     packages = with pkgs; [
       glibtool
+      mas # App Store CLI for `make brew-upgrade`
     ];
 
     file = {

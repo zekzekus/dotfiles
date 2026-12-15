@@ -1,4 +1,9 @@
-{common, ...}: {
+{
+  common,
+  config,
+  lib,
+  ...
+}: {
   programs.git = {
     enable = true;
     signing = {
@@ -23,7 +28,7 @@
       alias = {
         ctags = "!.git/hooks/ctags";
         ctagse = "!.git/hooks/ctagse";
-        diffd = "-c pager.diff=delta diff";
+        diffd = "-c pager.diff=${lib.getExe config.programs.delta.package} diff";
         difft = "-c pager.diff=less -c diff.external=difft diff";
       };
       credential."https://ampcode.com".helper = "!amp git-credential-helper";

@@ -1,4 +1,9 @@
-{common, ...}: {
+{
+  common,
+  config,
+  lib,
+  ...
+}: {
   programs.jujutsu = {
     enable = true;
     settings = {
@@ -15,7 +20,8 @@
 
       ui = {
         default-command = "log";
-        pager = "delta";
+        # Absolute path: Zed's Delta app also installs a `delta` command.
+        pager = lib.getExe config.programs.delta.package;
         diff-formatter = ":git";
         log-synthetic-elided-nodes = true;
       };

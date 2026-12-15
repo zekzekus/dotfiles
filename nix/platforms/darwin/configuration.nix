@@ -82,20 +82,35 @@
       autoUpdate = false;
       cleanup = "zap";
     };
+    # Refuse casks without a download checksum.
+    caskArgs.require_sha = true;
+    # Activation installs what is missing; most apps then update themselves.
+    # `make brew-upgrade` covers the rest (OpenVPN Connect, App Store apps).
     casks = [
       "1password"
       "1password-cli"
-      "grok-bot"
-      "helium-browser"
-      "zed"
-      "raycast"
-      "karabiner-elements"
-      "hammerspoon"
+      "amp-app"
+      "chatgpt"
+      "claude"
       # Docker Desktop — official all-in-one: bundles its own Linux VM, the
       # Docker daemon, the `docker`/`docker compose` CLIs, and a GUI.
-      # Self-updates outside Nix.
       "docker-desktop"
+      "grok-bot"
+      "hammerspoon"
+      "helium-browser"
+      "karabiner-elements"
+      "openvpn-connect"
+      "raycast"
+      "slack"
+      # Standalone build (system extension), not the App Store variant.
+      "tailscale-app"
+      "whatsapp"
+      "zed"
+      # Delta, from Zed Industries.
+      "zed-delta"
     ];
+    # No cask exists; requires being signed in to the App Store.
+    masApps."Whisper Notes" = 6447090616;
   };
 
   nixpkgs.config.allowUnfree = true;

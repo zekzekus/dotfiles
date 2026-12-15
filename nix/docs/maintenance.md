@@ -86,6 +86,22 @@ Review `nix/temporary-overlays.nix` during nixpkgs updates: remove a workaround
 only after a successful affected-platform build with upstream checks restored,
 not merely an evaluation.
 
+### macOS apps
+
+GUI apps are declared in `homebrew.casks` (and `masApps` for App Store-only
+apps) in `nix/platforms/darwin/configuration.nix`; `make darwin` installs any
+that are missing. Because `cleanup = "zap"`, removing an entry uninstalls the app
+**and its data**. `caskArgs.require_sha` rejects casks without a checksum, so a
+`sha256 :no_check` cask needs a deliberate exception. Casks are not
+version-pinned: the declaration fixes which apps exist, not their versions.
+
+Most apps update themselves, and Homebrew leaves those to the vendor updater.
+`make brew-upgrade` (`brew update`, `brew upgrade`, `mas upgrade`) covers the
+rest, such as OpenVPN Connect and App Store apps. App Store entries need an
+App Store sign-in. A manually installed copy of a declared app blocks the cask
+install: quit it and delete it from `/Applications` first (data in `~/Library`
+remains).
+
 ### Amp desktop on Linux
 
 The graphical profile installs `amp-desktop` from

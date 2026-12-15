@@ -1,4 +1,4 @@
-.PHONY: help doctor keys home home-build darwin darwin-build nixos nixos-build update update-amp update-amp-acp update-grokbot update-helium update-pinned check fmt clean
+.PHONY: help doctor keys home home-build darwin darwin-build brew-upgrade nixos nixos-build update update-amp update-amp-acp update-grokbot update-helium update-pinned check fmt clean
 
 USER := $(shell whoami)
 HOST := $(shell hostname -s)
@@ -18,6 +18,7 @@ help:
 	@echo "  make home-build    - Plan standalone home-manager (dry-run, does not build)"
 	@echo "  make darwin        - Rebuild nix-darwin system (macOS; includes Home Manager)"
 	@echo "  make darwin-build  - Build nix-darwin system without switching"
+	@echo "  make brew-upgrade  - Upgrade outdated Homebrew casks and App Store apps (macOS)"
 	@echo "  make nixos         - Rebuild NixOS system (includes integrated Home Manager)"
 	@echo "  make nixos-build   - Plan NixOS system (dry-run, does not build)"
 	@echo "  make update        - Update flake inputs + pinned versions"
@@ -68,6 +69,14 @@ darwin-build:
 	@if [ "$(UNAME)" = "Darwin" ]; then \
 		echo "Building nix-darwin for $(HOST)..."; \
 		nix build --impure $(FLAKE)#darwinConfigurations.$(HOST).system; \
+	else \
+		echo "Error: Not a macOS system"; \
+		exit 1; \
+	fi
+
+brew-upgrade:
+	@if [ "$(UNAME)" = "Darwin" ]; then \
+		brew update && brew upgrade && mas upgrade; \
 	else \
 		echo "Error: Not a macOS system"; \
 		exit 1; \
