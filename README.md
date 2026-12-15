@@ -167,7 +167,7 @@ builder details, inputs, and where a change belongs.
 **`graphical` profile** *(opt-in -- any host with a display)*
 - Ghostty terminal, Obsidian (cross-platform)
 - AWS CLI with 1Password-sourced keys and MFA-protected role profiles
-- Linux adds: Amp, Claude and ChatGPT desktop, Slack (x86_64), Chromium, Zed, OBS Studio (PipeWire capture), Radicle, media viewers, helium and Grok Bot (x86_64), 1Password GUI autostart
+- Linux adds: Delta, Amp, Claude and ChatGPT desktop, Slack (x86_64), Chromium, Zed, OBS Studio (PipeWire capture), Radicle, media viewers, helium and Grok Bot (x86_64), 1Password GUI autostart
 
 **`wayland` profile** *(opt-in -- Linux desktop, requires `graphical`)*
 - Hyprland and Niri compositors with Noctalia shell, hypridle, hyprlock

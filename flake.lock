@@ -184,6 +184,26 @@
         "type": "github"
       }
     },
+    "delta-nix": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1797011691,
+        "narHash": "sha256-zrbrmDB3it8uQqUUAAH+y4XVFbdyze0Je1t1+2UbFEI=",
+        "owner": "zed-industries",
+        "repo": "delta-nix",
+        "rev": "f39962f81e6a5fb958f64d247d0f000cfe5ba482",
+        "type": "github"
+      },
+      "original": {
+        "owner": "zed-industries",
+        "repo": "delta-nix",
+        "type": "github"
+      }
+    },
     "determinate": {
       "inputs": {
         "determinate-nixd-aarch64-darwin": "determinate-nixd-aarch64-darwin",
@@ -1089,6 +1109,7 @@
     "root": {
       "inputs": {
         "basecamp-cli": "basecamp-cli",
+        "delta-nix": "delta-nix",
         "determinate": "determinate",
         "hey-cli": "hey-cli",
         "home-manager": "home-manager",

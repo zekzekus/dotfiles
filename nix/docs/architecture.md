@@ -129,4 +129,5 @@ The source of truth is [`flake.nix`](../../flake.nix); exact revisions live in
 | `hey-cli` | HEY CLI package |
 | `basecamp-cli` | Basecamp CLI package |
 | `llm-agents` | Amp Linux desktop packaging; other tools retain their existing sources |
+| `delta-nix` | Official Delta Linux desktop packaging (exposed as `delta-editor` to avoid colliding with `git-delta`) |
 | `practicalli-clojure-cli-config` | Clojure CLI user config (`deps.edn` aliases) |

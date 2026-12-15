@@ -40,6 +40,11 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
+    delta-nix = {
+      url = "github:zed-industries/delta-nix";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+
     # Encrypted secrets (age-backed). Provides the home-manager `sops` module,
     # wired into the base layer in nix/lib.nix so every host can decrypt secrets.
     sops-nix = {
@@ -75,6 +80,7 @@
     hey-cli,
     basecamp-cli,
     llm-agents,
+    delta-nix,
     sops-nix,
     determinate,
     nix-darwin,
@@ -121,7 +127,7 @@
         overlays
         profileRegistry
         ;
-      extraHomeSpecialArgs = {inherit hey-cli basecamp-cli practicalli-clojure-cli-config;};
+      extraHomeSpecialArgs = {inherit hey-cli basecamp-cli delta-nix practicalli-clojure-cli-config;};
     };
 
     inherit (lib) mkNixosSystem mkDarwinSystem mkHomeConfiguration;

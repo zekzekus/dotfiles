@@ -102,6 +102,24 @@ App Store sign-in. A manually installed copy of a declared app blocks the cask
 install: quit it and delete it from `/Applications` first (data in `~/Library`
 remains).
 
+### Delta on Linux
+
+The graphical profile installs Delta from the official
+[delta-nix](https://github.com/zed-industries/delta-nix) flake, which patches
+the Linux release binaries against this flake's `nixpkgs` and disables in-app
+self-updates. The CLI is exposed as `delta-editor` so `delta` remains
+`git-delta`; the **Delta** desktop launcher, icons, and `delta://` URL handler
+come from the same package. `make update` refreshes it with the other flake
+inputs, or update only its input with:
+
+```nu
+nix flake update delta-nix
+make nixos
+```
+
+Use `make home` instead on standalone Home Manager hosts. macOS uses the
+Homebrew `zed-delta` cask through `make darwin`.
+
 ### Amp desktop on Linux
 
 The graphical profile installs `amp-desktop` from

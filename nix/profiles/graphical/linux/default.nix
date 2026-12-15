@@ -1,10 +1,31 @@
 # Linux-only graphical apps and user services. Loaded by the `graphical` profile
 # only on Linux hosts. Not headless-safe by design.
 {
+  delta-nix,
   lib,
   pkgs,
   ...
-}: {
+}: let
+  deltaPkg = delta-nix.packages.${pkgs.stdenv.hostPlatform.system}.delta;
+  # Expose Zed's Delta CLI as `delta-editor` so it does not collide with
+  # `git-delta` (`programs.delta`) on `$PATH/delta`, while preserving the
+  # official desktop entry, icons, and wrapped runtime environment.
+  deltaEditor = pkgs.runCommand "delta-editor-${deltaPkg.version}" {} ''
+    mkdir -p "$out/bin" "$out/share/applications"
+    cat > "$out/bin/delta-editor" <<'EOF'
+    #!${pkgs.runtimeShell}
+    exec "${deltaPkg}/bin/delta" "$@"
+    EOF
+    chmod +x "$out/bin/delta-editor"
+    if [ -e "${deltaPkg}/bin/delta-app" ]; then
+      ln -s "${deltaPkg}/bin/delta-app" "$out/bin/delta-app"
+    fi
+    ln -s "${deltaPkg}/share/icons" "$out/share/icons"
+    for f in "${deltaPkg}"/share/applications/*.desktop; do
+      ln -s "$f" "$out/share/applications/$(basename "$f")"
+    done
+  '';
+in {
   imports = [
     ./media.nix
   ];
@@ -26,6 +47,7 @@
 
   home.packages = with pkgs;
     [
+      deltaEditor
       llm-agents.amp-desktop
       llm-agents.claude-desktop
       chatgpt
