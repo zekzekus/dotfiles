@@ -40,6 +40,7 @@ this is not a drop-in installer for someone else's machine. Start with the
 │   │   ├── file/              #   File symlinks (ctags, tmuxinator, scripts)
 │   │   ├── packages/          #   Shared CLI packages
 │   │   ├── programs/          #   Program configurations
+│   │   ├── services/          #   Opt-in background services (Amp runners)
 │   │   ├── sessionpath/       #   PATH management
 │   │   └── sessionvariables/  #   Environment variables
 │   ├── profiles/              # Opt-in role bundles, selected via `profiles = [ ... ]`

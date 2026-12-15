@@ -27,7 +27,6 @@
       };
       alias = {
         ctags = "!.git/hooks/ctags";
-        ctagse = "!.git/hooks/ctagse";
         diffd = "-c pager.diff=${lib.getExe config.programs.delta.package} diff";
         difft = "-c pager.diff=less -c diff.external=difft diff";
       };

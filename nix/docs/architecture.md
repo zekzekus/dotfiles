@@ -36,6 +36,7 @@ Shared modules are imported explicitly, not discovered by scanning directories:
 | --- | --- |
 | `modules/programs/` | CLI configuration: Neovim, Git, Fish, Nushell, tmux, Starship |
 | `modules/packages/` | CLI packages, development tools, and pinned applications |
+| `modules/services/` | Opt-in user services (`services.amp-runners`) |
 | `modules/file/` | File links, utility-script snapshots, ctags, tmuxinator, Rex config |
 | `modules/sessionpath/` | PATH entries: `~/bin`, pnpm, coursier |
 | `modules/sessionvariables/` | Editor, project paths, and age-key environment |

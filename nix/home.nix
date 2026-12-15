@@ -9,6 +9,7 @@
     ./modules/sessionpath
     ./modules/sessionvariables
     ./modules/programs
+    ./modules/services
   ];
 
   home = {

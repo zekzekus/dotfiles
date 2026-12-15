@@ -95,6 +95,7 @@
     common =
       (mkCommon system)
       // {
+        inherit hostname;
         isLinux = isLinux system;
         isDarwin = isDarwin system;
       };

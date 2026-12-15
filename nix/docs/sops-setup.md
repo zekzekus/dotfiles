@@ -163,7 +163,8 @@ activation and later target selection follow the
 
 ## NixOS Amp runners
 
-Two user services in `nix/hosts/nixos/default.nix` use separate account tokens:
+Two user services from `nix/modules/services/amp-runners.nix` (enabled in
+`nix/hosts/nixos/default.nix`) use separate account tokens:
 
 | Service / runner ID | Discovery roots | Additional directory |
 | --- | --- | --- |
@@ -300,7 +301,8 @@ old tokens or erase ciphertext from repository history.
 
 ## macOS Amp runners
 
-`nix/hosts/mac-machine/default.nix` defines two Home Manager LaunchAgents with
+`nix/hosts/mac-machine/default.nix` enables `services.amp-runners` (`nix/modules/services/amp-runners.nix`),
+which defines two Home Manager LaunchAgents with
 the same directory lists as NixOS, including `~/Documents/dev.zeko.miracle`
 for work. Their runner IDs are `mac-machine-personal` and `mac-machine-work`;
 their launchd labels are `org.nix-community.home.amp-runner-personal` and
