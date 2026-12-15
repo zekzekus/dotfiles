@@ -78,33 +78,34 @@ in {
 
   # Separate account credentials and discovery lists, not OS-user isolation.
   # LaunchAgents run during the user's login session, unlike NixOS lingering.
-  launchd.agents = lib.mapAttrs' (name: runner:
-    lib.nameValuePair "amp-runner-${name}" {
-      enable = true;
-      config = {
-        ProgramArguments =
-          [
-            "${startRunner}"
-            config.sops.secrets."amp-runner-${name}".path
-            "${amp}/bin/amp"
-            "--no-tui"
-            "--runner-id=mac-machine-${name}"
-            "--remote-control-terminal"
-            "--no-serve-cwd"
-            "--discover-depth=2"
-          ]
-          ++ map (dir: "--discover-dirs=${dir}") runner.discoverDirs
-          ++ map (pattern: "--discover-exclude=${pattern}") runner.discoverExcludes
-          ++ map (dir: "--dir=${dir}") runner.dirs;
-        EnvironmentVariables = runnerEnvironment;
-        WorkingDirectory = builtins.head runner.discoverDirs;
-        RunAtLoad = true;
-        KeepAlive = true;
-        ThrottleInterval = 5;
-        Umask = 63; # 0077: runner-created files and logs are private by default.
-        StandardOutPath = "${common.homeDir}/Library/Logs/amp-runner-${name}.log";
-        StandardErrorPath = "${common.homeDir}/Library/Logs/amp-runner-${name}.err.log";
-      };
-    })
-  runners;
+  launchd.agents =
+    lib.mapAttrs' (name: runner:
+      lib.nameValuePair "amp-runner-${name}" {
+        enable = true;
+        config = {
+          ProgramArguments =
+            [
+              "${startRunner}"
+              config.sops.secrets."amp-runner-${name}".path
+              "${amp}/bin/amp"
+              "--no-tui"
+              "--runner-id=mac-machine-${name}"
+              "--remote-control-terminal"
+              "--no-serve-cwd"
+              "--discover-depth=2"
+            ]
+            ++ map (dir: "--discover-dirs=${dir}") runner.discoverDirs
+            ++ map (pattern: "--discover-exclude=${pattern}") runner.discoverExcludes
+            ++ map (dir: "--dir=${dir}") runner.dirs;
+          EnvironmentVariables = runnerEnvironment;
+          WorkingDirectory = builtins.head runner.discoverDirs;
+          RunAtLoad = true;
+          KeepAlive = true;
+          ThrottleInterval = 5;
+          Umask = 63; # 0077: runner-created files and logs are private by default.
+          StandardOutPath = "${common.homeDir}/Library/Logs/amp-runner-${name}.log";
+          StandardErrorPath = "${common.homeDir}/Library/Logs/amp-runner-${name}.err.log";
+        };
+      })
+    runners;
 }

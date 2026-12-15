@@ -66,13 +66,13 @@ in {
     defaultSymlinkPath = "${config.home.homeDirectory}/.cache/sops-nix/secrets";
     defaultSecretsMountPoint = "${config.home.homeDirectory}/.cache/sops-nix/secrets.d";
     secrets = lib.listToAttrs (lib.concatMap (name:
-      map (field:
-        lib.nameValuePair (secretName name field) {
-          sopsFile = awsSopsFile;
-          key = "${name}/${field}";
-        })
-      awsSecretFields)
-    (lib.attrNames accounts));
+        map (field:
+          lib.nameValuePair (secretName name field) {
+            sopsFile = awsSopsFile;
+            key = "${name}/${field}";
+          })
+        awsSecretFields)
+      (lib.attrNames accounts));
     templates."aws-config" = {
       content = awsConfig;
       path = "${config.home.homeDirectory}/.aws/config";

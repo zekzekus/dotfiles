@@ -94,29 +94,30 @@ in {
   };
 
   # Discovery lists organize the two accounts; both still run as the same user.
-  systemd.user.services = lib.mapAttrs' (name: runner:
-    lib.nameValuePair "amp-runner-${name}" {
-      Unit = {
-        Description = "Amp ${name} remote runner";
-        Requires = ["sops-nix.service"];
-        After = ["sops-nix.service"];
-      };
-      Service = {
-        Environment = lib.mapAttrsToList (key: value: "${key}=${value}") runnerEnvironment;
-        EnvironmentFile = "%t/secrets/amp-runner-${name}";
-        ExecStartPre = checkRunnerToken;
-        WorkingDirectory = builtins.head runner.discoverDirs;
-        # Do not serve the discovery root itself, only the discovered checkouts.
-        ExecStart = lib.concatStringsSep " " (
-          ["${amp}/bin/amp" "--no-tui" "--runner-id=nixos-${name}" "--remote-control-terminal" "--no-serve-cwd" "--discover-depth=2"]
-          ++ map (dir: "--discover-dirs=${dir}") runner.discoverDirs
-          ++ map (pattern: "--discover-exclude=${pattern}") runner.discoverExcludes
-          ++ map (dir: "--dir=${dir}") runner.dirs
-        );
-        Restart = "always";
-        RestartSec = 5;
-      };
-      Install.WantedBy = ["default.target"];
-    })
-  runners;
+  systemd.user.services =
+    lib.mapAttrs' (name: runner:
+      lib.nameValuePair "amp-runner-${name}" {
+        Unit = {
+          Description = "Amp ${name} remote runner";
+          Requires = ["sops-nix.service"];
+          After = ["sops-nix.service"];
+        };
+        Service = {
+          Environment = lib.mapAttrsToList (key: value: "${key}=${value}") runnerEnvironment;
+          EnvironmentFile = "%t/secrets/amp-runner-${name}";
+          ExecStartPre = checkRunnerToken;
+          WorkingDirectory = builtins.head runner.discoverDirs;
+          # Do not serve the discovery root itself, only the discovered checkouts.
+          ExecStart = lib.concatStringsSep " " (
+            ["${amp}/bin/amp" "--no-tui" "--runner-id=nixos-${name}" "--remote-control-terminal" "--no-serve-cwd" "--discover-depth=2"]
+            ++ map (dir: "--discover-dirs=${dir}") runner.discoverDirs
+            ++ map (pattern: "--discover-exclude=${pattern}") runner.discoverExcludes
+            ++ map (dir: "--dir=${dir}") runner.dirs
+          );
+          Restart = "always";
+          RestartSec = 5;
+        };
+        Install.WantedBy = ["default.target"];
+      })
+    runners;
 }

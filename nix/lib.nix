@@ -207,7 +207,8 @@
       "generic-linux"
       "nixos"
       "standalone"
-    ]; let
+    ];
+    let
       host = mkHost {inherit hostname system profiles homeModules homeSpecialArgs;};
       pkgs = import nixpkgs {
         inherit system overlays;
