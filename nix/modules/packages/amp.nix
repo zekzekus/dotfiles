@@ -2,25 +2,25 @@
   stdenv,
   fetchurl,
 }: let
-  version = "0.0.1797321638-gbd5d08";
+  version = "0.0.1797422445-g4c8a6f";
 
   # Per-system source: (platform, sha256). Pattern is parsed by scripts/update-amp.
   sources = {
     x86_64-linux = {
       platform = "linux-x64";
-      sha256 = "31415a4f6c0cbe7dca64354f05522fd3394aa146bf2d7e26af76abff0cbc5275";
+      sha256 = "bc6d6bd913417d3258b8966806fa2ed57ec27a1ebb482a1d1484fae654b3581e";
     };
     aarch64-linux = {
       platform = "linux-arm64";
-      sha256 = "8db96834d13022927369dd0ac868542ddbb461de239a53307f5763c3adae5a7e";
+      sha256 = "95011ca4139470629a060e94d0f01420e3182de1163bdd4a428d11ff270d45fc";
     };
     x86_64-darwin = {
       platform = "darwin-x64";
-      sha256 = "b19039c6069021a7d5163d43444763f2774865e86baa99d326bea3906434d40b";
+      sha256 = "6d0ffe67c0fa69b085a2f0c0dfd7090010d8afc533afe8db2b79a06ad7a74112";
     };
     aarch64-darwin = {
       platform = "darwin-arm64";
-      sha256 = "cfaafc70e427fbfdafc319e318b941dd151cccfde05064b0bf3cfed2d93a75f1";
+      sha256 = "30653f73452cba897c43e4366eed43167f283863c4049b1f78165baf78d0bb6f";
     };
   };
 
