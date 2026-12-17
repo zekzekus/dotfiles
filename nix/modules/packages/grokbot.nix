@@ -1,11 +1,11 @@
 {pkgs}: let
   pname = "grok-bot";
-  version = "1.11.3";
-  revision = "54b433c79d03a12404eb11ca3cb74992591d2e8a";
+  version = "1.12.1";
+  revision = "b7c6a05d82b157970fbf2382ac471b2de739bf00";
 
   src = pkgs.fetchurl {
     url = "https://downloads.cursor.com/grokbot/stable/${revision}/linux/x64/Grok_Bot_${version}.AppImage";
-    hash = "sha256-9l8F+hpzUdVoQsNQ7ZbTnaP7cKh2/I3v+brFXjbmr8I=";
+    hash = "sha256-043M6yX1fteb/F/xX+BiwdIVNWEVeR8PZpY4vY319ZE=";
   };
 
   appimageContents = pkgs.appimageTools.extract {
