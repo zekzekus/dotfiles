@@ -23,6 +23,8 @@
         "p" #'project-switch-project "f" #'project-find-file "b" #'consult-project-buffer
         "/" #'consult-ripgrep "k" #'project-kill-buffers "c" #'project-compile)
   "g g" #'magit-status
+  "o" (define-keymap
+        "t" #'zek-toggle-terminal "T" #'ghostel-new "l" #'consult-ghostel)
   "c" (define-keymap
         "l" #'eglot "f" #'eglot-format-buffer "x" #'flymake-show-buffer-diagnostics
         "d" #'xref-find-definitions "D" #'xref-find-references
@@ -39,6 +41,7 @@
 (which-key-add-key-based-replacements
   "SPC b" "Buffers"  "SPC c" "Code"     "SPC f" "Files"   "SPC g" "Git"
   "SPC h" "Help"     "SPC m" "Lisp"     "SPC n" "Notes"   "SPC p" "Projects"
+  "SPC o" "Terminals"
   "SPC q" "Quit"     "SPC s" "Search"   "SPC t" "Toggles" "SPC w" "Windows"
   "SPC SPC" "Find project file" "SPC ," "Project buffers" "SPC `" "Last buffer"
   "SPC :" "Run command" "SPC ." "Find file" "SPC /" "Search project"
@@ -54,6 +57,8 @@
     (project-find-file . "Find project file") (consult-project-buffer . "Project buffers")
     (project-kill-buffers . "Kill project buffers") (project-compile . "Compile project")
     (magit-status . "Git status") (save-buffers-kill-terminal . "Quit Emacs")
+    (zek-toggle-terminal . "Toggle project terminal")
+    (ghostel-new . "New terminal here") (consult-ghostel . "Switch terminal")
 
     (eglot . "Start language server") (eglot-format-buffer . "Format buffer")
     (flymake-show-buffer-diagnostics . "Show diagnostics")
@@ -136,6 +141,7 @@
 (which-key-add-key-based-replacements "SPC w g" "Tabs" "SPC h 4" "Other window")
 
 (evil-define-key '(normal visual motion) 'global (kbd "SPC") zek-leader-map)
+(keymap-global-set "C-`" #'zek-toggle-terminal)
 (evil-define-key 'normal 'global
   (kbd "DEL") #'evil-ex-nohighlight
   (kbd "C-,") #'parinfer-rust-mode

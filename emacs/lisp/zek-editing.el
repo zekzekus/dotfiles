@@ -21,6 +21,29 @@
   :after evil
   :config (evil-collection-init))
 
+(use-package ghostel
+  :commands (ghostel ghostel-new)
+  :init
+  (setq ghostel-shell (executable-find "nu")
+        ghostel-module-auto-install nil)
+  :config
+  ;; TX-02 lacks rounded corners and graph nodes. Keep the whole grid in one font.
+  (when (display-graphic-p)
+    (when-let* ((family (seq-find (lambda (name) (find-font (font-spec :family name)))
+                                  '("JetBrainsMono Nerd Font Mono" "JetBrains Mono" "Menlo"))))
+      (set-face-attribute 'ghostel-default nil :family family))))
+
+(use-package ghostel-project :commands ghostel-project)
+(use-package consult-ghostel :commands consult-ghostel)
+(use-package evil-ghostel :hook (ghostel-mode . evil-ghostel-mode))
+
+(defun zek-toggle-terminal ()
+  "Switch between the previous buffer and the project's Nushell terminal."
+  (interactive)
+  (cond ((derived-mode-p 'ghostel-mode) (previous-buffer))
+        ((project-current) (ghostel-project))
+        (t (ghostel))))
+
 (use-package vertico
   :bind (:map vertico-map
               ("C-j" . vertico-next)

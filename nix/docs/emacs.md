@@ -22,6 +22,7 @@ which-key. `SPC m` shows commands for the current mode where available.
 | `/`, `*`, `'` | Search project, search for symbol at point, repeat last Vertico session |
 | `s s`, `s i`, `s B` | Search lines, jump to symbol, search all buffers |
 | `p p`, `p c`, `g g` | Switch project, compile project, Magit status |
+| `o t`, `o T`, `o l` | Toggle project terminal, start a new terminal here, switch terminals |
 | `w`, `t l`, `t t` | Window commands, line numbers, cycle Kanagawabones / Menguless / Modus Operandi |
 | `t p`, `m p` | Toggle Parinfer (also `C-,` in normal state), select algorithm while active |
 | `c l`, `c f`, `c x`, `c c` | Start Eglot, format, show diagnostics, compile |
@@ -40,6 +41,23 @@ and `gr` finds references. In Org insert state, `C-c C-r` inserts a Roam node.
 
 Org uses `~/org/` and `~/org/daily/`. Finish captures with `C-c C-c` or
 cancel with `C-c C-k`. The first Roam command indexes notes locally.
+
+## Terminals
+
+`SPC o t` opens Nushell at the project root or resumes the project's most
+recent terminal. Outside a project it uses the default Ghostel terminal.
+Press Ctrl + backtick to switch back without closing the shell, or press
+`Esc` for Evil normal state and use `SPC o t`. Press `i` to type again.
+Use `SPC o T` for a fresh shell in the current directory, and `SPC o l` to
+preview and select terminals with Consult. Emacs subprocesses still use Bash.
+
+Ghostel prefers JetBrainsMono Nerd Font Mono, then JetBrains Mono or Menlo,
+so table corners and graph symbols fit the terminal grid. Kanagawabones uses
+a Ghostty-inspired ANSI palette with lighter gray for muted `jj` IDs.
+
+Nix supplies the prebuilt [Ghostel](https://github.com/dakra/ghostel) module.
+When nixpkgs updates Ghostel, update the matching release version and both
+module hashes in the graphical profile. Emacs won't install it on first use.
 
 ## Packages and project tools
 

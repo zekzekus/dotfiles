@@ -5,6 +5,39 @@
   ...
 }: let
   link = name: config.lib.file.mkOutOfStoreSymlink "${common.dotfilesDir}/emacs/${name}";
+  # Keep both extensions on the same Ghostel, without nixpkgs' Zig build.
+  ghostelPackages = epkgs:
+    epkgs.overrideScope (_: prev: {
+      ghostel = prev.ghostel.overrideAttrs (old: let
+        version = "0.68.0";
+        asset =
+          {
+            x86_64-linux = {
+              name = "ghostel-module-x86_64-linux.so";
+              hash = "sha256-cCEFF4diUZ3m/42rF4ubExYQ3Z7g1EYmvQGX8SHZZTY=";
+            };
+            aarch64-darwin = {
+              name = "ghostel-module-aarch64-macos.dylib";
+              hash = "sha256-Sqamy8+nr27XpuV+Di6reVXpv9/asPRf8teUKc8RjkI=";
+            };
+          }.${
+            pkgs.stdenv.hostPlatform.system
+          };
+        binary = pkgs.fetchurl {
+          url = "https://github.com/dakra/ghostel/releases/download/v${version}/${asset.name}";
+          inherit (asset) hash;
+        };
+      in
+        assert pkgs.lib.assertMsg (old.version == version) "Update the Ghostel module version and both release hashes to match nixpkgs"; {
+          zig = null;
+          zigDeps = null;
+          preBuild = ''
+            install -m 555 ${binary} ghostel-module${pkgs.stdenv.hostPlatform.extensions.sharedLibrary}
+            echo ${old.version} > ghostel-module.version
+          '';
+        });
+    });
+
   # parinfer-rust-mode needs the Emacs fork, not pkgs.parinfer-rust.
   parinfer =
     {
@@ -26,10 +59,15 @@ in {
       if common.isLinux
       then pkgs.emacs-pgtk
       else pkgs.emacs;
-    extraPackages = epkgs:
+    extraPackages = epkgs: let
+      terminal = ghostelPackages epkgs;
+    in
       with epkgs; [
         evil
         evil-collection
+        terminal.ghostel
+        terminal.evil-ghostel
+        terminal.consult-ghostel
         vertico
         orderless
         marginalia
