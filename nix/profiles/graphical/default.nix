@@ -16,6 +16,7 @@
     [
       ./acme.nix
       ./awscli.nix
+      ./emacs.nix
       ./ghostty.nix
       ./obsidian.nix
       ./zed-editor.nix

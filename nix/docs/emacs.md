@@ -1,0 +1,67 @@
+# Vanilla Emacs
+
+Run `emacs` after applying the graphical profile, or `emacs -nw` for a terminal.
+Before first activation, move any existing Doom checkout out of `~/.config/emacs/`.
+Older startup paths such as `~/.emacs` and `~/.emacs.d/` take precedence, so
+move those aside too if present.
+
+To share buffers between frames, start a named server with `emacs --daemon=vanilla`.
+Use `emacsclient -s vanilla -c` for a GUI frame or `emacsclient -s vanilla -t`
+for a terminal. The server is optional and doesn't start at login.
+
+## Space is the leader
+
+In normal or visual state, press Space and pause to see named groups in
+which-key. `SPC m` shows commands for the current mode where available.
+
+| Keys after Space | Action |
+| --- | --- |
+| `:`, `h`, `x` | Run a command, help, scratch buffer |
+| `SPC`, `.` or `f f`, `f s` | Find in project, find anywhere, save |
+| `,`, `b b`, `` ` `` | Project buffers, all buffers, last buffer |
+| `/`, `*`, `'` | Search project, search for symbol at point, repeat last Vertico session |
+| `s s`, `s i`, `s B` | Search lines, jump to symbol, search all buffers |
+| `p p`, `p c`, `g g` | Switch project, compile project, Magit status |
+| `w`, `t l`, `t t` | Window commands, line numbers, cycle Kanagawabones / Menguless / Modus Operandi |
+| `t p`, `m p` | Toggle Parinfer (also `C-,` in normal state), select algorithm while active |
+| `c l`, `c f`, `c x`, `c c` | Start Eglot, format, show diagnostics, compile |
+| `c d`, `c D`, `c r`, `c a` | Definition, references, rename, code actions |
+| `m i`, `m j`, `m c`, `m z` in Clojure | Start Clojure or ClojureScript, connect, switch to REPL |
+| `m e`, `m d`, `m t`, `m T` in Clojure | Evaluate expression or definition, test at point or namespace |
+| `m r`, `m P`, `m m`, `m I` in Clojure | Evaluate region, pretty-print, macroexpand once, inspect last expression |
+| `m b`, `m l`, `m n`, `m R`, `m q` in Clojure | Load buffer, reload namespace, refresh namespaces, restart or quit REPL |
+| `X` or `n c`, `n a` | Capture (`t` for Inbox, `T` for Tickler), agenda |
+| `n f`, `n i`, `n n`, `n b` | Find, insert, capture a Roam node, toggle backlinks |
+| `n d`, `n j` | Open today’s daily note, append an entry |
+| `m t`, `m s`, `m d`, `m w` in Org | Change status, schedule, set deadline, refile |
+
+In normal state, `gd` jumps to a definition, `gD` asks Eglot for the declaration
+and `gr` finds references. In Org insert state, `C-c C-r` inserts a Roam node.
+
+Org uses `~/org/` and `~/org/daily/`. Finish captures with `C-c C-c` or
+cancel with `C-c C-k`. The first Roam command indexes notes locally.
+
+## Packages and project tools
+
+[Home Manager](../profiles/graphical/emacs.nix) supplies Emacs, Lisp packages
+and Tree-sitter grammars. Restart Emacs after editing the [live Lisp](../../emacs/).
+Graphical frames prefer TX-02, then JetBrains Mono or Menlo.
+
+Nix supplies Tree-sitter parsers for Bash, C/C++, Go (including `go.mod` and
+`go.work`), JavaScript/JSX, TypeScript/TSX, JSON, KDL, Lua, Nix, Python, Ruby,
+Rust, TOML and YAML. Lisp modes handle Fish, Git files, Haskell, Jujutsu
+descriptions, Markdown, Nushell and Vimscript. Go uses four-column tabs.
+
+Parinfer starts in Smart mode for Emacs Lisp (including `*scratch*`), Common
+Lisp, Scheme, Clojure, ClojureScript, `.cljc`, EDN and, if installed, Racket
+mode. Changing indentation can move closing delimiters. Turning Parinfer off
+restores electric pairing in that buffer. Nix pins the prebuilt Emacs module
+for x86-64 Linux and Apple Silicon macOS.
+
+`envrc` uses the project's authorized direnv environment. Eglot starts in local
+projects when the buffer's path provides `clojure-lsp`, `gopls`,
+`haskell-language-server-wrapper`, `lua-language-server`, `nixd` or `nil`,
+`rust-analyzer`, or a supported Python server. Eglot uses one Python server
+at a time, preferring `ty` to `ruff` when both are available. After changing
+an environment, run `M-x envrc-reload` and restart the server. CIDER connects
+separately when requested.

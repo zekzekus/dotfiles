@@ -98,13 +98,18 @@ bootstrap covers headless x86_64 Linux, not desktop integration.
 
 ## Files outside Nix
 
-Neovim, Niri, Noctalia, agent guidance, Rex, and tmuxinator are live-linked
+Emacs, Neovim, Niri, Noctalia, agent guidance, Rex, and tmuxinator are live-linked
 from the checkout using `mkOutOfStoreSymlink`. Ghostty and tmux settings are
 Nix-managed. Utility scripts and Git templates are store snapshots.
 See [edit/apply ownership](maintenance.md#edit-and-apply-ownership) before
 assuming that an edit is already installed.
 
-`misc/` material, including the Emacs and Doom configs, is historical and not
+The graphical profile links the [vanilla Emacs](emacs.md) startup files, Lisp
+and themes into `~/.config/emacs/` and supplies the native Parinfer module there.
+Customize, Org-roam and recovery files live under `$XDG_STATE_HOME/emacs-vanilla/`, and native
+compilation uses `$XDG_CACHE_HOME/emacs-vanilla/eln-cache/`.
+
+`misc/` material, including the old Emacs and Doom configs, is historical and not
 installed on any host. There are no tracked submodules to initialize.
 [Agent configuration](../../agents/README.md) documents the separate
 guidance/skill consumption model.

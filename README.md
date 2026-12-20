@@ -53,6 +53,7 @@ this is not a drop-in installer for someone else's machine. Start with the
 │   ├── README.md              # Installation and recovery, in order
 │   └── docs/                  # New hosts, architecture, maintenance, and credential guides
 │
+├── emacs/                     # Vanilla Emacs Lisp and themes (live-linked via HM)
 ├── nvim/                      # Neovim configuration (Lua, live-linked via HM)
 ├── tmuxinator/                # tmuxinator project templates (live-linked via HM)
 ├── rex/                       # Rex init.lua: gg/gk/gp project actions (live-linked via HM)
@@ -144,7 +145,7 @@ platform, profiles, and host overrides. The Linux base is **headless-safe**:
 no GUI apps or desktop services, but a full CLI/development environment rather
 than a minimal server closure. Darwin itself includes GUI apps and preferences.
 
-Live-edited configs (Neovim, Niri, Noctalia, agents, Rex) point back into this checkout.
+Live-edited configs (Emacs, Neovim, Niri, Noctalia, agents, Rex) point back into this checkout.
 Ghostty and tmux are Nix-managed; helper scripts are store snapshots. See
 [Architecture and Extension](./nix/docs/architecture.md) for module boundaries,
 builder details, inputs, and where a change belongs.
@@ -165,6 +166,7 @@ builder details, inputs, and where a change belongs.
 - devenv
 
 **`graphical` profile** *(opt-in -- any host with a display)*
+- [Vanilla Emacs](./nix/docs/emacs.md) (PGTK on Linux, native NS on macOS) with Evil, CIDER, Org-roam and Kanagawabones. Run `emacs` or `emacs -nw`.
 - Ghostty terminal, Obsidian (cross-platform)
 - AWS CLI with 1Password-sourced keys and MFA-protected role profiles
 - Linux adds: Delta, Amp, Claude and ChatGPT desktop, Slack (x86_64), Chromium, Zed, OBS Studio (PipeWire capture), Radicle, media viewers, helium and Grok Bot (x86_64), 1Password GUI autostart
