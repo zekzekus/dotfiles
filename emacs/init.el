@@ -5,7 +5,7 @@
 (setq inhibit-startup-screen t
       initial-scratch-message nil)
 
-;; Keep recovery files private, including when two projects use the same filenames.
+;; Keep locks and recovery files private, even for identically named files.
 (let ((state (expand-file-name "emacs-vanilla/" (xdg-state-home))))
   (with-file-modes #o700
     (make-directory state t))
@@ -13,7 +13,8 @@
         backup-directory-alist `(("." . ,(expand-file-name "backups/" state)))
         backup-by-copying t
         auto-save-list-file-prefix (expand-file-name ".saves-" state)
-        auto-save-file-name-transforms `((".*" ,state sha256))))
+        auto-save-file-name-transforms `((".*" ,state sha256))
+        lock-file-name-transforms auto-save-file-name-transforms))
 
 (add-to-list 'load-path (locate-user-emacs-file "lisp"))
 (require 'zek-ui)

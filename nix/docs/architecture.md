@@ -106,8 +106,9 @@ assuming that an edit is already installed.
 
 The graphical profile links the [vanilla Emacs](emacs.md) startup files, Lisp
 and themes into `~/.config/emacs/` and supplies the native Parinfer module there.
-Customize, Org-roam and recovery files live under `$XDG_STATE_HOME/emacs-vanilla/`, and native
-compilation uses `$XDG_CACHE_HOME/emacs-vanilla/eln-cache/`.
+Customize, Org-roam, recovery files and edit locks live under `$XDG_STATE_HOME/emacs-vanilla/`.
+Only sessions sharing that state directory and lock naming scheme see each other's locks.
+Native compilation uses `$XDG_CACHE_HOME/emacs-vanilla/eln-cache/`.
 
 `misc/` material, including the old Emacs and Doom configs, is historical and not
 installed on any host. There are no tracked submodules to initialize.
