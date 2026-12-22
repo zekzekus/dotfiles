@@ -54,5 +54,12 @@ in {
     sops-nix.config.Umask = 63;
   };
 
+  # Copy apps into ~/Applications/Home Manager Apps so Spotlight and Raycast
+  # index them; the pinned stateVersion would otherwise default to symlinks.
+  targets.darwin = {
+    linkApps.enable = false;
+    copyApps.enable = true;
+  };
+
   programs.bash.enable = true;
 }
