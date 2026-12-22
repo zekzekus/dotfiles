@@ -1,4 +1,4 @@
-.PHONY: help doctor keys home home-build darwin darwin-build brew-upgrade nixos nixos-build update update-amp update-amp-acp update-grokbot update-helium update-pinned check fmt clean
+.PHONY: help doctor keys home home-build darwin darwin-build brew-upgrade nixos nixos-build update update-amp update-amp-acp update-grokbot update-helium update-emacs update-pinned check fmt clean
 
 USER := $(shell whoami)
 HOST := $(shell hostname -s)
@@ -26,7 +26,8 @@ help:
 	@echo "  make update-amp-acp - Pin amp-acp.nix to latest amp-acp release"
 	@echo "  make update-grokbot - Pin grokbot.nix to latest stable Grok Bot release"
 	@echo "  make update-helium - Pin helium.nix to latest helium-linux release"
-	@echo "  make update-pinned - Run all pinned-version updaters"
+	@echo "  make update-pinned - Update the four pinned applications only"
+	@echo "  make update-emacs  - Refresh Ghostel and Parinfer modules for the current lock"
 	@echo "  make check         - Run all checks (format, deadnix, statix)"
 	@echo "  make fmt           - Format all Nix files with alejandra"
 	@echo "  make clean         - Clean build artifacts"
@@ -103,6 +104,10 @@ nixos-build:
 update: update-pinned
 	@echo "Updating flake inputs..."
 	nix flake update
+	@./scripts/update-emacs
+
+update-emacs:
+	@./scripts/update-emacs
 
 update-amp:
 	@./scripts/update-amp

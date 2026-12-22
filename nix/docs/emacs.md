@@ -55,9 +55,10 @@ Ghostel prefers JetBrainsMono Nerd Font Mono, then JetBrains Mono or Menlo,
 so table corners and graph symbols fit the terminal grid. Kanagawabones uses
 a Ghostty-inspired ANSI palette with lighter gray for muted `jj` IDs.
 
-Nix supplies the prebuilt [Ghostel](https://github.com/dakra/ghostel) module.
-When nixpkgs updates Ghostel, update the matching release version and both
-module hashes in the graphical profile. Emacs won't install it on first use.
+Nix supplies prebuilt [Ghostel](https://github.com/dakra/ghostel) and Parinfer
+modules. [`make update`](maintenance.md#updating-dependencies) refreshes both
+after updating nixpkgs. Use `make update-emacs` to refresh just the modules.
+Restart Emacs after applying the new system configuration.
 
 ## Packages and project tools
 

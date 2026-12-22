@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# Refresh both prebuilt modules together, after nix flake update.
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+nix_file="$root/nix/profiles/graphical/emacs.nix"
+# shellcheck source=scripts/update-common.sh
+source "$(dirname "$0")/update-common.sh"
+
+# Look up the unmodified package, not the override guarded by the old pin.
+ghostel=$(DOTFILES_ROOT="$root" nix eval --impure --raw --expr '
+  let
+    pkgs = (builtins.getFlake (builtins.getEnv "DOTFILES_ROOT")).inputs.nixpkgs.legacyPackages;
+    linux = pkgs.x86_64-linux.emacsPackages.ghostel.version;
+    darwin = pkgs.aarch64-darwin.emacsPackages.ghostel.version;
+  in if linux == darwin then linux else throw "Ghostel versions differ across platforms"
+') || fail "could not resolve Ghostel from locked nixpkgs"
+[[ "$ghostel" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "invalid Ghostel version: $ghostel"
+
+# github_tag leaves the release metadata in $work/release.json. Older Parinfer
+# releases predate GitHub's digests; never silently repin a changed same-tag asset.
+module_hash() {
+  local name=$1
+  echo "  fetching $name" >&2
+  fetch "https://github.com/$repo/releases/download/$tag/$name" --output "$work/archive" || fail "download failed: $name"
+  [[ -s "$work/archive" ]] || fail "empty module: $name"
+  DIR="$work" ASSET="$name" nix eval --impure --raw --expr '
+    let
+      dir = builtins.getEnv "DIR";
+      name = builtins.getEnv "ASSET";
+      release = builtins.fromJSON (builtins.readFile (dir + "/release.json"));
+      matches = builtins.filter (a: a.name == name) release.assets;
+      digest = (builtins.head matches).digest or null;
+      hash = builtins.hashFile "sha256" (dir + "/archive");
+      legacy = release.tag_name == "v0.4.7" && builtins.match "parinfer-.*" name != null;
+    in if release.draft || release.prerelease || builtins.length matches != 1
+       then throw ("expected one stable release asset: " + name)
+       else if digest != "sha256:" + hash && !(legacy && digest == null)
+       then throw ("missing or incorrect SHA256: " + name)
+       else builtins.convertHash { inherit hash; hashAlgo = "sha256"; toHashFormat = "sri"; }
+  ' || fail "could not verify $name"
+}
+
+repo=dakra/ghostel
+tag=$(github_tag "https://api.github.com/repos/$repo/releases/tags/v$ghostel")
+[[ "$tag" == "v$ghostel" ]] || fail "expected Ghostel v$ghostel, got $tag"
+echo "Ghostel $tag"
+gl=$(module_hash ghostel-module-x86_64-linux.so)
+gd=$(module_hash ghostel-module-aarch64-macos.dylib)
+
+repo=justinbarclay/parinfer-rust-emacs
+tag=$(github_tag "https://api.github.com/repos/$repo/releases/latest")
+[[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "invalid Parinfer tag: $tag"
+echo "Parinfer $tag"
+pl=$(module_hash parinfer-rust-linux.so)
+pd=$(module_hash parinfer-rust-darwin.so)
+
+if ! awk -F '"' -v ghostel="$ghostel" -v parinfer="${tag#v}" \
+  -v gl="$gl" -v gd="$gd" -v pl="$pl" -v pd="$pd" '
+  BEGIN {
+    OFS = "\""
+    hashes["ghostel-module-x86_64-linux.so"] = gl
+    hashes["ghostel-module-aarch64-macos.dylib"] = gd
+    hashes["parinfer-rust-linux.so"] = pl
+    hashes["parinfer-rust-darwin.so"] = pd
+  }
+  /version = "/ { g++; sameG = ($2 == ghostel); $2 = ghostel }
+  /parinferVersion = "/ { p++; sameP = ($2 == parinfer); $2 = parinfer }
+  /name = "/ { name = $2; names[name]++ }
+  /hash = "/ {
+    if (!(name in hashes)) exit 1
+    if ((name ~ /^ghostel/ ? sameG : sameP) && $2 != hashes[name]) {
+      print "changed hash for unchanged release: " name > "/dev/stderr"
+      exit 1
+    }
+    $2 = hashes[name]; seen[name]++; name = ""
+  }
+  { print }
+  END {
+    if (g != 1 || p != 1) exit 1
+    for (n in hashes) if (names[n] != 1 || seen[n] != 1) exit 1
+  }
+' "$nix_file" > "$work/pin"; then
+  fail "expected two versions and four unique, consistent module pins in $nix_file; pin unchanged"
+fi
+
+if cmp -s "$work/pin" "$nix_file"; then
+  echo "Emacs modules are current"
+else
+  install_pin
+fi

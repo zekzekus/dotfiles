@@ -54,8 +54,9 @@ application accounts, wallpapers, project data, or independently installed tools
 ## Updating dependencies
 
 ```nu
-make update          # All pinned applications, then flake inputs
+make update          # Pinned applications, flake inputs, then Emacs modules
 make update-pinned   # Only the pinned applications
+make update-emacs    # Only Emacs modules, using the current flake.lock
 make update-amp
 make update-amp-acp
 make update-grokbot
@@ -67,11 +68,19 @@ nix flake update rex
 ```
 
 `make update` runs `update-amp`, `update-amp-acp`, `update-grokbot`, and
-`update-helium` in that order, then `nix flake update`. It stops on failure and
-is **not atomic**: earlier successful pin edits remain for review. Fix the
+`update-helium` in that order, then `nix flake update`, then `update-emacs`.
+It stops on failure and is **not atomic**: earlier edits remain for review. Fix the
 reported problem and rerun the failing target before continuing. Each app
 updater validates release data and all expected replacement fields before
 atomically replacing its own pin; a failed updater leaves that pin unchanged.
+
+After updating nixpkgs separately, run `make update-emacs` before rebuilding.
+It matches Ghostel to locked nixpkgs and selects the latest stable Parinfer
+Emacs release. It downloads both modules for x86-64 Linux and Apple Silicon,
+checks GitHub digests and rejects hash changes at the same version. Parinfer
+0.4.7 predates GitHub digests, so its existing Nix hashes serve as the check.
+If any binary is missing or fails verification,
+both module pins stay unchanged. Retry `make update-emacs` once resolved.
 
 Downloads retry transient HTTP errors (including 429/504), timeouts, and refused
 connections up to four times, with bounded timeouts. Permanent errors still fail

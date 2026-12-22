@@ -1,6 +1,6 @@
 """Run the updater CLIs on copied pins, using real curl against local HTTP.
 
-Only the transport URLs are redirected; retry decisions and hashing are real.
+Transport URLs and flake resolution use fixtures; retries and hashing are real.
 No upstream requests, Nix builds, store imports, or real pin writes occur.
 """
 import base64
@@ -21,6 +21,9 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 NAMES = ("amp", "amp-acp", "grokbot", "helium")
 VERSION = "9.8.7"
+GHOSTEL = "1.2.3"
+MODULES = ("ghostel-module-x86_64-linux.so", "ghostel-module-aarch64-macos.dylib",
+           "parinfer-rust-linux.so", "parinfer-rust-darwin.so")
 REVISION = "1234567890abcdef1234567890abcdef12345678"
 ARCHIVE = b"local fixture archive\x00with asymmetric content\n"
 SRI = "sha256-" + base64.b64encode(hashlib.sha256(ARCHIVE).digest()).decode()
@@ -65,7 +68,15 @@ class UpdateTest(unittest.TestCase):
                         self.end_headers()
                         return
                 body = ARCHIVE
-                if path.endswith("/releases/latest"):
+                if path.startswith(("/repos/dakra/ghostel/", "/repos/justinbarclay/")):
+                    ghostel = "ghostel" in path
+                    assets = [{"name": name, "digest": "sha256:" + hashlib.sha256(name.encode()).hexdigest()}
+                              for name in (MODULES[:2] if ghostel else MODULES[2:])]
+                    body = json.dumps({"tag_name": "v" + (GHOSTEL if ghostel else VERSION),
+                                       "assets": assets, "draft": False, "prerelease": False}).encode()
+                elif path.rsplit("/", 1)[-1] in MODULES:
+                    body = test.body if test.body is not None else path.rsplit("/", 1)[-1].encode()
+                elif path.endswith("/releases/latest"):
                     body = (test.body if test.body is not None else
                             json.dumps({"tag_name": "v" + VERSION if
                                         "amp-acp" in path else VERSION}).encode())
@@ -117,7 +128,7 @@ os.execv({shutil.which('curl')!r}, ['curl', *args, '--retry-delay', '1', '--nopr
         self.thread.join()
 
     def run_update(self, name, ok=True):
-        pin = self.pins / f"{name}.nix"
+        pin = self.emacs if name == "emacs" else self.pins / f"{name}.nix"
         before = pin.read_bytes()
         result = subprocess.run([shutil.which("bash"),
                                  str(self.repo / f"scripts/update-{name}")],
@@ -125,7 +136,7 @@ os.execv({shutil.which('curl')!r}, ['curl', *args, '--retry-delay', '1', '--nopr
                                 capture_output=True, timeout=30)
         output = result.stdout + result.stderr
         self.assertEqual(result.returncode == 0, ok, output)
-        self.assertFalse(list(self.pins.glob(".update-*")))
+        self.assertFalse(list(pin.parent.glob(".update-*")))
         if not ok:
             self.assertEqual(before, pin.read_bytes(), output)
             self.assertIn(f"update-{name}:", output)
@@ -230,6 +241,57 @@ os.execv({shutil.which('curl')!r}, ['curl', *args, '--retry-delay', '1', '--nopr
                     self.assertEqual(auth, "Bearer " + self.env[variable]
                                      if path.endswith("/releases/latest") else None)
                 self.env[variable] = ""
+
+    def setup_emacs(self):
+        self.emacs = self.repo / "nix/profiles/graphical/emacs.nix"
+        self.emacs.parent.mkdir(parents=True)
+        shutil.copyfile(ROOT / "nix/profiles/graphical/emacs.nix", self.emacs)
+        # Only the flake update and package lookup are offline substitutes.
+        nix = self.repo / "bin/nix"
+        nix.write_text(f'''#!{shutil.which("bash")}
+if [[ "$*" == "flake update" ]]; then
+    echo {GHOSTEL} > flake.lock
+elif [[ "$*" == *builtins.getFlake* ]]; then
+    cat "$DOTFILES_ROOT/flake.lock"
+else
+    exec "{shutil.which('nix')}" "$@"
+fi
+''')
+        nix.chmod(0o755)
+
+    def test_emacs_uses_updated_lock_and_latest_parinfer(self):
+        self.setup_emacs()
+        expected = re.sub(r'version = "[^"]*"', f'version = "{GHOSTEL}"', self.emacs.read_text())
+        expected = re.sub(r'parinferVersion = "[^"]*"', f'parinferVersion = "{VERSION}"', expected)
+        for name in MODULES:
+            sri = "sha256-" + base64.b64encode(hashlib.sha256(name.encode()).digest()).decode()
+            expected = re.sub(rf'(name = "{re.escape(name)}";\s+hash = )"[^"]*"',
+                              rf'\g<1>"{sri}"', expected)
+        result = subprocess.run(["make", "-j8", "HOST=fixture", "USER=fixture", "update"],
+                                cwd=self.repo, env=self.env, capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn(f"/repos/dakra/ghostel/releases/tags/v{GHOSTEL}", self.counts)
+        self.assertIn("/repos/justinbarclay/parinfer-rust-emacs/releases/latest", self.counts)
+        for name in MODULES:
+            repo, version = (("dakra/ghostel", GHOSTEL) if name.startswith("ghostel") else
+                             ("justinbarclay/parinfer-rust-emacs", VERSION))
+            self.assertIn(f"/{repo}/releases/download/v{version}/{name}", self.counts)
+        self.assertEqual(self.emacs.read_text(), expected)
+        self.assertIn("current", self.run_update("emacs"))
+        self.emacs.write_text(expected.replace('hash = "sha256-', 'hash = "sha256-X', 1))
+        self.assertIn("changed hash", self.run_update("emacs", ok=False))
+
+    def test_emacs_failures_preserve_both_modules(self):
+        self.setup_emacs()
+        (self.repo / "flake.lock").write_text(GHOSTEL)
+        self.failures = {MODULES[-1]: (404, 99)}
+        self.assertIn(MODULES[-1], self.run_update("emacs", ok=False))
+        self.failures.clear()
+        self.body = b"wrong bytes"
+        self.assertIn("SHA256", self.run_update("emacs", ok=False))
+        self.body = None
+        self.emacs.write_text(self.emacs.read_text().replace(MODULES[1], MODULES[0]))
+        self.assertIn("expected two versions", self.run_update("emacs", ok=False))
 
     def test_make_stops_in_order_without_flake_update_on_failure(self):
         self.failures = {"/releases/latest": (403, 99)}

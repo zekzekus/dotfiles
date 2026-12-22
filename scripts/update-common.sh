@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Shared download/error handling for the four pinned-package updaters.
+# Shared download/error handling for pinned-package updaters.
 # Sourced after nix_file is set; never writes the pin until install_pin.
 
 updater=$(basename "$0")

@@ -28,7 +28,7 @@
           inherit (asset) hash;
         };
       in
-        assert pkgs.lib.assertMsg (old.version == version) "Update the Ghostel module version and both release hashes to match nixpkgs"; {
+        assert pkgs.lib.assertMsg (old.version == version) "Run make update-emacs to match Ghostel to nixpkgs"; {
           zig = null;
           zigDeps = null;
           preBuild = ''
@@ -39,6 +39,7 @@
     });
 
   # parinfer-rust-mode needs the Emacs fork, not pkgs.parinfer-rust.
+  parinferVersion = "0.4.7";
   parinfer =
     {
       x86_64-linux = {
@@ -118,7 +119,7 @@ in {
     "emacs/lisp".source = link "lisp";
     "emacs/themes".source = link "themes";
     "emacs/parinfer-rust/${parinfer.name}".source = pkgs.fetchurl {
-      url = "https://github.com/justinbarclay/parinfer-rust-emacs/releases/download/v0.4.7/${parinfer.name}";
+      url = "https://github.com/justinbarclay/parinfer-rust-emacs/releases/download/v${parinferVersion}/${parinfer.name}";
       inherit (parinfer) hash;
     };
   };
