@@ -1,0 +1,221 @@
+#!/usr/bin/env bash
+# Disposable QEMU/KVM guests for the NixOS recovery lab. Runs as the invoking
+# user, never root. Guests get no network, no host files and no passthrough.
+# Run through `nix run .#lab` (see Makefile), which pins QEMU, OVMF and the
+# installer; LAB_OVMF_CODE, LAB_OVMF_VARS and LAB_INSTALLER_DRV come from there.
+set -euo pipefail
+
+CPUS=4
+MEMORY_GIB=12
+DISK_GIB=128
+STATE_ROOT="${XDG_STATE_HOME:-$HOME/.local/state}/nixos-lab"
+
+usage() {
+  cat >&2 <<'EOF'
+Usage: lab check
+       lab new NAME [--software]
+       lab boot NAME [--installer] [--software]
+       lab destroy NAME
+
+NAME is 1-24 characters: a lowercase letter, then lowercase letters, digits or
+hyphens. Guests never receive paths, block devices or SSH destinations.
+  --installer  attach the installer ISO and boot it first
+  --software   plain virtio-vga without VirGL (rendering diagnostics)
+EOF
+  exit 2
+}
+
+die() {
+  echo "lab: $*" >&2
+  exit 1
+}
+
+check_name() {
+  [[ $1 =~ ^[a-z][a-z0-9-]{0,23}$ ]] ||
+    die "invalid lab name '$1' (expected a short lowercase name such as 'local'; paths, devices and SSH targets are refused)"
+}
+
+# Refuse anything but a real directory owned by us: a symlink here could point
+# destroy or disk creation at files outside the lab.
+check_private_dir() {
+  [[ -d $1 && ! -L $1 ]] || die "$1 is not a directory (symlinks are refused)"
+  [[ -O $1 ]] || die "$1 is not owned by $(id -un)"
+  [[ $1 != *,* ]] || die "$1 contains a comma, which QEMU option parsing cannot take safely"
+}
+
+lab_dir() {
+  check_name "$1"
+  printf '%s/%s\n' "$STATE_ROOT" "$1"
+}
+
+field() {
+  grep -m1 "^$2=" "$1/lab.env" | cut -d= -f2-
+}
+
+existing_lab() {
+  local dir
+  dir=$(lab_dir "$1")
+  [[ -e $STATE_ROOT ]] || die "no lab named '$1'"
+  check_private_dir "$STATE_ROOT"
+  [[ -e $dir ]] || die "no lab named '$1'"
+  check_private_dir "$dir"
+  [[ -f $dir/lab.env && ! -L $dir/lab.env && $(field "$dir" name) == "$1" ]] ||
+    die "$dir is not a lab created by this launcher"
+  printf '%s\n' "$dir"
+}
+
+is_running() {
+  ! flock --nonblock "$1/lock" true
+}
+
+installer_iso() {
+  local dir=$1 isos
+  echo "Realising the pinned installer ISO (first use downloads or builds it)..." >&2
+  nix-store --realise "$LAB_INSTALLER_DRV" --add-root "$dir/installer" >/dev/null
+  isos=("$dir"/installer/iso/*.iso)
+  [[ ${#isos[@]} -eq 1 && -f ${isos[0]} ]] || die "expected exactly one ISO in $dir/installer/iso"
+  printf '%s\n' "${isos[0]}"
+}
+
+run_guest() {
+  local name=$1 dir=$2 installer=$3 software=$4 serial iso
+  is_running "$dir" && die "lab '$name' is already running"
+  serial=$(field "$dir" serial)
+  local display=(-device virtio-vga-gl -display "gtk,gl=on")
+  [[ $software == 1 ]] && display=(-device virtio-vga -display "gtk,gl=off")
+  local media=()
+  if [[ $installer == 1 ]]; then
+    iso=$(installer_iso "$dir")
+    media=(-drive "if=none,id=cd0,media=cdrom,readonly=on,format=raw,file=$iso"
+      -device "ide-cd,drive=cd0,bus=ide.0,bootindex=0")
+  fi
+  echo "Starting lab '$name' (disk serial $serial, network disabled, serial log $dir/serial.log)"
+  flock --nonblock --conflict-exit-code 75 "$dir/lock" \
+    qemu-system-x86_64 \
+    -name "nixos-lab:$name" \
+    -nodefaults -no-user-config -nic none \
+    -sandbox on,obsolete=deny,elevateprivileges=deny,spawn=deny,resourcecontrol=deny \
+    -machine q35,accel=kvm -cpu host -smp "$CPUS" -m "${MEMORY_GIB}G" \
+    -drive "if=pflash,format=raw,unit=0,readonly=on,file=$LAB_OVMF_CODE" \
+    -drive "if=pflash,format=raw,unit=1,file=$dir/OVMF_VARS.fd" \
+    -drive "if=none,id=disk0,format=qcow2,discard=unmap,file=$dir/disk.qcow2" \
+    -device "virtio-blk-pci,drive=disk0,serial=$serial,bootindex=1" \
+    "${media[@]}" \
+    "${display[@]}" \
+    -device virtio-rng-pci -device qemu-xhci -device usb-tablet \
+    -chardev "file,id=serial0,append=on,path=$dir/serial.log" -serial chardev:serial0 \
+    -qmp "unix:$dir/qmp.sock,server=on,wait=off"
+}
+
+cmd_check() {
+  local failed=0 avail_kib mem_kib root out
+  report() { printf '%-6s %s\n' "$1" "$2"; [[ $1 == FAIL ]] && failed=1; return 0; }
+
+  if [[ -r /dev/kvm && -w /dev/kvm ]]; then report ok "/dev/kvm is usable by $(id -un)"
+  else report FAIL "/dev/kvm is missing or not read/writable by $(id -un) (kvm group?)"; fi
+  if grep -qE '\b(svm|vmx)\b' /proc/cpuinfo; then report ok "CPU virtualization extensions present"
+  else report FAIL "CPU lacks svm/vmx or virtualization is disabled in firmware"; fi
+  if (($(nproc) > CPUS)); then report ok "$(nproc) host CPUs for a $CPUS-vCPU guest"
+  else report warn "$(nproc) host CPUs; a $CPUS-vCPU guest will compete with the desktop"; fi
+  mem_kib=$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)
+  if ((mem_kib / 1048576 >= MEMORY_GIB)); then report ok "$((mem_kib / 1048576)) GiB RAM available for a $MEMORY_GIB GiB guest"
+  else report warn "only $((mem_kib / 1048576)) GiB RAM available for a $MEMORY_GIB GiB guest"; fi
+  root=$STATE_ROOT
+  while [[ ! -e $root ]]; do root=$(dirname "$root"); done
+  avail_kib=$(df --output=avail -k "$root" | tail -1)
+  if ((avail_kib / 1048576 >= DISK_GIB)); then report ok "$((avail_kib / 1048576)) GiB free under $root (disks are sparse, up to $DISK_GIB GiB each)"
+  else report warn "$((avail_kib / 1048576)) GiB free under $root; a sparse $DISK_GIB GiB disk can fill it"; fi
+  if [[ -n ${WAYLAND_DISPLAY:-} || -n ${DISPLAY:-} ]]; then report ok "graphical session available for the QEMU window"
+  else report FAIL "no WAYLAND_DISPLAY or DISPLAY; run from your desktop session"; fi
+  if [[ -e /run/opengl-driver ]]; then report ok "host OpenGL driver present for VirGL (--software disables it)"
+  else report warn "no /run/opengl-driver; use --software"; fi
+  report ok "network: guests start offline (no NIC); no SSH forwarding"
+
+  out=$(nix-store --query --outputs "$LAB_INSTALLER_DRV")
+  if [[ -e $out ]]; then
+    report ok "installer ISO already in the Nix store"
+  else
+    report info "installer ISO not yet in the Nix store; first 'new' will fetch or build:"
+    nix-store --realise --dry-run "$LAB_INSTALLER_DRV" 2>&1 | grep -v '^ *.nix/store/' | sed 's/^/         /'
+  fi
+
+  if [[ -d $STATE_ROOT ]]; then
+    local dir state
+    for dir in "$STATE_ROOT"/*/; do
+      [[ -f $dir/lab.env ]] || continue
+      state=stopped
+      is_running "${dir%/}" && state=running
+      report info "lab $(basename "$dir"): $state, disk uses $(du -sh "$dir/disk.qcow2" | cut -f1)"
+    done
+  fi
+  return "$failed"
+}
+
+cmd_new() {
+  local name=$1 software=$2 dir serial
+  dir=$(lab_dir "$name")
+  mkdir -p "${STATE_ROOT%/*}"
+  [[ -e $STATE_ROOT || -L $STATE_ROOT ]] || mkdir -m 0700 "$STATE_ROOT"
+  check_private_dir "$STATE_ROOT"
+  [[ ! -e $dir && ! -L $dir ]] || die "lab '$name' already exists at $dir; use 'boot' or 'destroy'"
+  mkdir -m 0700 "$dir"
+  serial="nixlab-$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')"
+  qemu-img create -q -f qcow2 "$dir/disk.qcow2" "${DISK_GIB}G"
+  install -m 0600 "$LAB_OVMF_VARS" "$dir/OVMF_VARS.fd"
+  # Written last: a directory without lab.env is not a lab and destroy refuses it.
+  printf 'name=%s\nserial=%s\ncreated=%s\n' "$name" "$serial" "$(date -u +%FT%TZ)" >"$dir/lab.env"
+  echo "Created lab '$name' at $dir with a blank ${DISK_GIB} GiB sparse disk"
+  run_guest "$name" "$dir" 1 "$software"
+}
+
+cmd_boot() {
+  local name=$1 installer=$2 software=$3 dir
+  dir=$(existing_lab "$name")
+  run_guest "$name" "$dir" "$installer" "$software"
+}
+
+cmd_destroy() {
+  local name=$1 dir answer
+  dir=$(existing_lab "$name")
+  is_running "$dir" && die "lab '$name' is running; power it off first"
+  echo "This permanently deletes lab '$name' and everything in:"
+  echo "  $dir"
+  ls -lA "$dir"
+  printf "Type the lab name to confirm: "
+  read -r answer || answer=
+  [[ $answer == "$name" ]] || die "confirmation did not match; nothing deleted"
+  # Neither follows symlinks nor crosses into other filesystems.
+  rm -rf --one-file-system -- "$dir"
+  echo "Destroyed lab '$name'"
+}
+
+[[ $(id -u) -ne 0 ]] || die "refusing to run as root"
+[[ $# -ge 1 ]] || usage
+command=$1
+shift
+case $command in
+check)
+  [[ $# -eq 0 ]] || usage
+  cmd_check
+  ;;
+new | boot)
+  [[ $# -ge 1 ]] || usage
+  name=$1
+  shift
+  check_name "$name"
+  installer=0 software=0
+  for arg in "$@"; do
+    case $arg in
+    --software) software=1 ;;
+    --installer) [[ $command == boot ]] || usage; installer=1 ;;
+    *) die "unknown argument '$arg' (the launcher takes no paths, devices or SSH targets)" ;;
+    esac
+  done
+  if [[ $command == new ]]; then cmd_new "$name" "$software"; else cmd_boot "$name" "$installer" "$software"; fi
+  ;;
+destroy)
+  [[ $# -eq 1 ]] || usage
+  cmd_destroy "$1"
+  ;;
+*) usage ;;
+esac

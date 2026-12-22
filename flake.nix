@@ -132,6 +132,9 @@
 
     inherit (lib) mkNixosSystem mkDarwinSystem mkHomeConfiguration;
 
+    # Disposable VM lab tooling; never part of `hosts` or `lib.setup`.
+    lab = import ./nix/lab {inherit nixpkgs;};
+
     ci = import ./nix/checks.nix {
       inherit nixpkgs;
       supportedSystems = ["x86_64-linux" "aarch64-darwin"];
@@ -215,6 +218,7 @@
 
     evalChecks = {
       x86_64-linux = {
+        lab = lab.check;
         eval-home-zekus-nixos =
           mkEvalCheck "x86_64-linux" "home-zekus-nixos"
           homeConfigurations."zekus@nixos".activationPackage;
@@ -267,7 +271,11 @@
         nixpkgs.lib.nameValuePair "eval-${name}" (mkEvalCheck system name drv))
       examplePackages);
     packages = {
-      x86_64-linux = {inherit (examplePackages) example-nixos example-headless;};
+      x86_64-linux = {
+        inherit (examplePackages) example-nixos example-headless;
+        lab = lab.launcher;
+        lab-installer = lab.installer;
+      };
       aarch64-darwin = {inherit (examplePackages) example-darwin;};
     };
     inherit (ci) formatter devShells;

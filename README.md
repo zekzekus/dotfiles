@@ -50,6 +50,7 @@ this is not a drop-in installer for someone else's machine. Start with the
 │   │   ├── darwin/            #   macOS: Karabiner, Hammerspoon
 │   │   │   └── modules/       #   opt-in: Aerospace, JankyBorders
 │   │   └── linux/             #   headless-safe stub (Linux-universal user config)
+│   ├── lab/                   # Disposable QEMU/KVM recovery lab (launcher, installer ISO)
 │   ├── README.md              # Installation and recovery, in order
 │   └── docs/                  # New hosts, architecture, maintenance, and credential guides
 │
@@ -120,6 +121,7 @@ make update        # Update flake inputs + pinned package versions
 make brew-upgrade  # Upgrade outdated Homebrew casks and App Store apps (macOS)
 make check         # Nix lint/format, script tests, and configuration evaluation
 make fmt           # Format all Nix files with alejandra
+make lab-check     # Preflight the disposable VM recovery lab (Linux)
 ```
 
 Commands normally select the current username and short hostname. Override
@@ -208,6 +210,7 @@ Hyprland, Stylix, and the other integrations locked in `flake.lock`. See the
 ## Documentation
 
 - [Installation and Recovery](./nix/README.md) -- Start here for a fresh machine or reinstall
+- [Recovery Lab](./nix/docs/recovery-lab.md) -- Disposable offline QEMU/KVM guests for installer rehearsals
 - [Adding a Host](./nix/docs/adding-hosts.md) -- Copyable examples, hardware ownership, and output wiring
 - [Architecture and Extension](./nix/docs/architecture.md) -- Layers, module ownership, builders, and inputs
 - [Maintenance](./nix/docs/maintenance.md) -- Apply changes, update dependencies, run checks, troubleshoot

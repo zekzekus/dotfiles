@@ -1,4 +1,4 @@
-.PHONY: help doctor keys home home-build darwin darwin-build brew-upgrade nixos nixos-build update update-amp update-amp-acp update-grokbot update-helium update-emacs update-pinned check fmt clean
+.PHONY: help doctor keys home home-build darwin darwin-build brew-upgrade nixos nixos-build update update-amp update-amp-acp update-grokbot update-helium update-emacs update-pinned lab-check lab-new lab-boot lab-destroy check fmt clean
 
 USER := $(shell whoami)
 HOST := $(shell hostname -s)
@@ -28,6 +28,10 @@ help:
 	@echo "  make update-helium - Pin helium.nix to latest helium-linux release"
 	@echo "  make update-pinned - Update the four pinned applications only"
 	@echo "  make update-emacs  - Refresh Ghostel and Parinfer modules for the current lock"
+	@echo "  make lab-check     - Read-only preflight for the disposable VM lab (Linux)"
+	@echo "  make lab-new LAB=local - Create an offline VM with a blank disk and boot the installer"
+	@echo "  make lab-boot LAB=local - Boot a lab disk (INSTALLER=1 attaches the ISO)"
+	@echo "  make lab-destroy LAB=local - Delete one stopped lab after confirmation"
 	@echo "  make check         - Run all checks (format, deadnix, statix)"
 	@echo "  make fmt           - Format all Nix files with alejandra"
 	@echo "  make clean         - Clean build artifacts"
@@ -124,6 +128,22 @@ update-helium:
 # Keep the documented order even when invoked with make -j.
 .NOTPARALLEL: update-pinned
 update-pinned: update-amp update-amp-acp update-grokbot update-helium
+
+# Disposable QEMU/KVM recovery lab; see nix/docs/recovery-lab.md.
+# SOFTWARE=1 disables VirGL. LAB names a VM, never a host, path or device.
+LAB_RUN = nix run --impure $(FLAKE)\#lab --
+
+lab-check:
+	@$(LAB_RUN) check
+
+lab-new:
+	@$(LAB_RUN) new "$(LAB)" $(if $(filter 1,$(SOFTWARE)),--software)
+
+lab-boot:
+	@$(LAB_RUN) boot "$(LAB)" $(if $(filter 1,$(INSTALLER)),--installer) $(if $(filter 1,$(SOFTWARE)),--software)
+
+lab-destroy:
+	@$(LAB_RUN) destroy "$(LAB)"
 
 check:
 	@echo "Checking flake..."
