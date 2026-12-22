@@ -19,7 +19,10 @@
     (let ((family (seq-find (lambda (name) (find-font (font-spec :family name) frame))
                             '("TX-02" "JetBrains Mono" "Menlo"))))
       (when family
-        (set-frame-font (font-spec :family family :size 14.0) t (list frame) t)))))
+        ;; Larger on macOS, where 14 reads too small.
+        (set-frame-font (font-spec :family family
+                                   :size (if (eq system-type 'darwin) 18.0 14.0))
+                        t (list frame) t)))))
 
 (zek-frame-font (selected-frame))
 (add-hook 'after-make-frame-functions #'zek-frame-font)
