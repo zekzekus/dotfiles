@@ -43,8 +43,9 @@ cp /etc/nixos/hardware-configuration.nix nix/hosts/new-desktop/hardware-configur
 For a machine installed with `make install`, skip that copy: keep the fixture and
 give the installer `DISK=/dev/disk/by-id/...`; it generates the hardware file on
 the new machine. Set `system.stateVersion = "25.05"`, the value in
-`nix/provision/recovery.nix`. The host's `&new-desktop` recipient needs access only to the
-encrypted files its configuration uses.
+`nix/provision/recovery.nix`. For `make keys` after desktop login, enable
+`programs._1password.enable = true;` in the new NixOS configuration so `op`
+is available outside recovery.
 
 Edit `configuration.nix`: change `networking.hostName`, use the installer's
 original `system.stateVersion`, and retain its working boot loader and additional
@@ -107,6 +108,13 @@ Review new files for plaintext secrets. In a jj checkout, `jj status` tracks
 new files automatically and makes them visible to the flake; no bookmark or
 commit is needed to evaluate. In a Git-only clone, stage only the intended new
 files so the Git-backed flake sees them.
+
+For a **fresh USB install**, do this preparation on an authorized machine.
+After declaring the output, [enroll the new public recipient](sops-setup.md#enroll-a-new-nixos-workstation)
+before committing the host, policy and ciphertext together. Use that clean
+revision for [the USB sequence](../README.md#fresh-nixos-workstation-install-disposable-guests-only)
+instead of the installed-OS commands below. The installer generates and stages
+hardware locally. Leave that checkout intact until bootstrap finishes.
 
 ```nu
 make check

@@ -13,7 +13,9 @@ read -r revision tree system </var/lib/recovery-install
 [[ $(git rev-parse HEAD) == "$revision" && $(git write-tree) == "$tree" ]] || die 'Checkout differs from the installed revision and staged hardware.'
 git diff --quiet || die 'Review unstaged changes before bootstrap.'
 
-bash scripts/restore-age "$host" "${2:-}"
+source=${2:-}
+if [[ -f $HOME/.config/sops/age/keys.txt ]]; then source=; fi
+bash scripts/restore-age "$host" "$source"
 # The desktop must mount what the installer created, or it cannot boot.
 mounts() {
   nix eval --impure --no-update-lock-file --json ".#$1.$host.config" \
@@ -25,5 +27,17 @@ desktop=$(mounts nixosConfigurations)
 make doctor HOST="$host" TARGET=nixos FLAKE=.
 read -r -p "Activate $host with integrated Home Manager? [y/N] " answer
 [[ $answer == y ]] || die 'Activation cancelled. Rerun bootstrap to resume with the verified key.'
+steps=$(nix eval --impure --no-update-lock-file --raw ".#nixosConfigurations.$host.config" \
+  --apply 'import ./nix/provision/next-steps.nix')
 make nixos HOST="$host" FLAKE=.
-echo 'Reboot into the desktop. Keep the recovery generation until the desktop works.'
+echo "Next steps for $host:"
+if [[ $source == 1password ]]; then
+  echo 'If you signed in here, forget the recovery account: op account forget --all'
+elif [[ -n $source ]]; then
+  echo 'Disconnect the age backup media if attached.'
+fi
+echo 'Reboot and log in as zekus. Keep recovery until the desktop works.'
+echo 'cd ~/devel/tools/dotfiles'
+echo "$steps"
+echo "make doctor HOST=$host TARGET=nixos RUNTIME=1"
+echo 'Review staged hardware (git diff --cached) and reconnect origin before syncing.'

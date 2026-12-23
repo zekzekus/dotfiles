@@ -33,8 +33,7 @@ expected=$(awk -v name="&$host" '$1 == "-" && $2 == name {print $3}' .sops.yaml)
 actual=$(age-keygen -y "$candidate" 2>/dev/null) || die 'Invalid age identity.'
 [[ $actual == age1* && $actual != *$'\n'* && $actual == "$expected" ]] || die "Identity does not match &$host in .sops.yaml."
 # Only the files this host consumes: another workstation may be granted fewer.
-used=$(nix eval --impure --no-update-lock-file --raw ".#nixosConfigurations.$host.config.home-manager.users.zekus.sops.secrets" \
-  --apply 's: builtins.concatStringsSep "\n" (builtins.attrNames (builtins.listToAttrs (map (x: {name = baseNameOf (toString x.sopsFile); value = null;}) (builtins.attrValues s))))') ||
+used=$(bash "$(dirname "$0")/host-secrets" "$host") ||
   die "Cannot evaluate the secrets $host uses."
 for name in $used; do
   file=secrets/$name

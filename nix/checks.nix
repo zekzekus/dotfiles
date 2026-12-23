@@ -20,6 +20,9 @@ in {
           ../Makefile
           ../scripts/doctor
           ../scripts/bootstrap
+          ./provision/next-steps.nix
+          ../scripts/enroll-age
+          ../scripts/host-secrets
           ../scripts/restore-age
           ../scripts/restore-keys
           ../scripts/tests/test_doctor.py
@@ -64,7 +67,7 @@ in {
           export HOME=$TMPDIR/home
           mkdir -p "$HOME"
           cd ${doctorSource}
-          shellcheck scripts/doctor scripts/restore-keys scripts/bootstrap scripts/restore-age
+          shellcheck scripts/doctor scripts/restore-keys scripts/bootstrap scripts/restore-age scripts/host-secrets
           python3 -B -m unittest discover -s scripts/tests -v
           touch $out
         '';

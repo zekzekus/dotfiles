@@ -32,6 +32,7 @@ help:
 	@echo "  make install HOST=nixos - Live installer only: confirm a blank disk and install recovery (ERASE=1 allows a used disk)"
 	@echo "      DISK=/dev/disk/by-id/... - Target disk of a new machine; ADMIN_KEY=file.pub - Key-only SSH into recovery"
 	@echo "  make install-finish HOST=nixos - Resume checkout and password setup on mounted recovery"
+	@echo "  make enroll-age HOST=nixos2 RECIPIENT=path - Grant a new NixOS host access from an authorized machine before install (public recipient file)"
 	@echo "  make bootstrap HOST=nixos [AGE_KEY=path|1password] - Verify recovery identity and switch to the desktop"
 	@echo "  make lab-check     - Disposable VM recovery lab (see nix/docs/recovery-lab.md)"
 	@echo "  make check         - Run all checks (format, deadnix, statix)"
@@ -132,8 +133,8 @@ update-helium:
 update-pinned: update-amp update-amp-acp update-grokbot update-helium
 
 # A live installer's own hostname is `nixos` too. Only accept an explicit HOST.
-.PHONY: install install-finish bootstrap
-install-plan install install-finish bootstrap: export INSTALL_HOST := $(if $(filter command line,$(origin HOST)),$(HOST))
+.PHONY: install install-finish bootstrap enroll-age
+install-plan install install-finish bootstrap enroll-age: export INSTALL_HOST := $(if $(filter command line,$(origin HOST)),$(HOST))
 # Never reinterpret an old remote command as a local disk operation.
 ifneq ($(filter install-plan install install-finish bootstrap,$(MAKECMDGOALS)),)
 ifneq ($(strip $(REMOTE)$(HOST_KEY)),)
@@ -148,6 +149,9 @@ install-plan:
 
 install install-finish:
 	@bash scripts/install "$@" "$$INSTALL_HOST"
+
+enroll-age:
+	@python3 scripts/enroll-age "$$INSTALL_HOST" "$$RECIPIENT"
 
 bootstrap:
 	@bash scripts/bootstrap "$$INSTALL_HOST" "$$AGE_KEY"

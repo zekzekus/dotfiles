@@ -34,10 +34,14 @@ The private age key used by SOPS is a third, independent credential; see
 
 ## Restore keys on a new machine
 
+On a fresh NixOS workstation, reboot and log in to the desktop after
+`make bootstrap`. `make keys` restores only personal SSH and GPG keys. It
+doesn't enroll an age recipient or sign you into Tailscale or Rex.
 Requires the 1Password CLI (`op`); headless hosts without it can copy
 `~/.ssh/id_*` over from a trusted machine instead. Run from the checkout:
 
 ```nu
+cd ~/devel/tools/dotfiles
 make keys
 ```
 

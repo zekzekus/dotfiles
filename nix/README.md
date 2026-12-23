@@ -26,6 +26,17 @@ normal sequence below for existing machines. For a bad update, boot a previous
 NixOS generation and use Git to restore the corresponding configuration.
 **Installation formats a disk. It does not repair a running system or restore personal data.**
 
+Choose the identity **before the USB checkout**:
+
+- Replacing `nixos`: verify you have its age backup on independent media or
+  the `sops-age-nixos` 1Password Document. Skip enrollment.
+- Keeping `nixos` and adding `nixos2`: [declare the host](docs/adding-hosts.md),
+  generate and back up a distinct key, then [enroll its public recipient](docs/sops-setup.md#enroll-a-new-nixos-workstation)
+  on an authorized machine with `make enroll-age HOST=nixos2 RECIPIENT=/path/to/nixos2.pub`.
+  Commit and transfer the reviewed revision before installing. Use `nixos2`
+  throughout, including `make bootstrap HOST=nixos2 AGE_KEY=1password` for
+  `sops-age-nixos2` or `AGE_KEY=/path/to/keys.txt` for its file backup.
+
 Boot the standard x86_64 NixOS USB in UEFI mode, connect to the network and
 keep `/mnt` free. Work at its console or [log in over SSH](#install-over-ssh).
 Either way, run the same commands **on the new machine**. For an online install:
@@ -37,10 +48,9 @@ cd dotfiles
 git log -1 --oneline
 ```
 
-Verify the revision and start with a clean checkout. For a replacement, use
-`HOST=nixos` and its existing age key. To keep both machines, first [declare a
-second host](docs/adding-hosts.md) with its own age recipient and use its name
-throughout. The first boot is a minimal NixOS generation called `recovery` in
+Verify the revision and start with a clean checkout. Don't pull or edit the
+installed checkout before bootstrap: it must match that revision plus the
+installer's staged files. The first boot is a minimal NixOS generation called `recovery` in
 this repository. Its only job is to get you to the full desktop.
 
 The committed `nixos` host keeps its UUID mounts and has no `disk-config.nix`.
@@ -98,7 +108,11 @@ installer prints the new SSH fingerprint to check on first contact.
    older generation does not roll back the checkout or home. Review `git diff
    --cached` before committing the generated files. The installed clone has no
    `origin`; reconnect it to your repository before resuming your Git workflow.
-7. Set passwords for the other desktop accounts with `sudo passwd <name>`.
+7. Follow the printed checklist after desktop login. From `~/devel/tools/dotfiles`,
+   run [make keys](docs/keys-setup.md#restore-keys-on-a-new-machine) for personal
+   SSH/GPG and `make doctor HOST=nixos TARGET=nixos RUNTIME=1` for local checks.
+   Enroll enabled services such as Tailscale and Rex separately. See [phase 5](#5-accounts-login-and-readiness)
+   for manual checks. If listed, set passwords for the other desktop accounts with `sudo passwd <name>`.
    Repeat this after every recovery boot: recovery declares only `zekus`, so
    NixOS drops the other accounts' passwords. Their homes and UIDs remain, but
    the desktop generation brings the accounts back locked.

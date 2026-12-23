@@ -1,0 +1,97 @@
+#!/usr/bin/env python3
+"""Add a new NixOS recipient from an already authorized checkout."""
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+
+def fail(message):
+    sys.exit(f"enroll-age: {message}")
+
+
+def grant(policy, host, recipient, names):
+    # Only edit this repository's single age group per rule. Never broaden a
+    # shared rule when the host consumes just one of the two runner tokens.
+    keys, rules = policy.split("\ncreation_rules:\n")
+    if re.search(rf"&{host}\s", keys) or recipient in keys:
+        fail("Host or recipient already registered. Restore the existing key or review rotation separately.")
+    prefix, *rules = rules.split("  - path_regex: ")
+    if prefix:
+        fail("Unexpected content before the first path rule.")
+    blocks = []
+    remaining = set(names)
+    for rule in rules:
+        pattern, group = rule.split("\n", 1)
+        if not re.fullmatch(r"    key_groups:\n      - age:\n(          - \*[\w-]+\n)+", group):
+            fail("Expected a single age group per creation rule.")
+        if pattern == r"secrets/amp-runner-(personal|work)\.env$":
+            runners = {"amp-runner-personal.env", "amp-runner-work.env"}
+            if len(runners.intersection(names)) == 1:
+                for name in sorted(runners):
+                    alias = f"          - *{host}\n" if name in names else ""
+                    exact = name.replace(".", r"\.")
+                    blocks.append(f"  - path_regex: secrets/{exact}$\n{group}{alias}")
+                remaining -= runners
+                continue
+        elif not re.fullmatch(r"secrets/[\w-]+(?:\\\.[\w-]+)*\$", pattern):
+            fail(f"Unsupported creation rule: {pattern}")
+        selected = {name for name in names if re.fullmatch(pattern, f"secrets/{name}")}
+        remaining -= selected
+        if selected:
+            group += f"          - *{host}\n"
+        blocks.append(f"  - path_regex: {pattern}\n{group}")
+    if not names or remaining:
+        fail("Expected a matching creation rule for each host secret and at least one secret.")
+    return keys.rstrip() + f"\n  - &{host} {recipient}\n\ncreation_rules:\n" + "".join(blocks)
+
+
+def enroll(host, public_file):
+    if not re.fullmatch("[a-z][a-z0-9-]{0,62}", host) or not public_file:
+        fail("Use make enroll-age HOST=nixos2 RECIPIENT=/path/to/public.txt")
+    recipient = Path(public_file).read_text().strip()
+    if not re.fullmatch("age1pq1[a-z0-9]+", recipient):
+        fail("Expected one public age1pq1 recipient, never a private key.")
+    subprocess.run(["age", "-r", recipient], input=b"", stdout=subprocess.DEVNULL, check=True)
+    names = subprocess.check_output(["bash", "scripts/host-secrets", host], text=True).splitlines()
+    config = Path(".sops.yaml")
+    updated = grant(config.read_text(), host, recipient, names)
+    files = [Path("secrets") / name for name in names]
+    # Stage ciphertext only. A stale policy, missing authorization or failed
+    # rewrap must leave the checkout untouched, including earlier files.
+    with tempfile.TemporaryDirectory(dir=".") as tmp:
+        stage = Path(tmp)
+        (stage / "secrets").mkdir()
+        for path in [config, *files]:
+            if path.is_symlink() or path.parent.is_symlink():
+                fail(f"Refusing symlink: {path}")
+            shutil.copy2(path, stage / path)
+
+        def sops(*args):
+            result = subprocess.run(["sops", *args], cwd=stage, stdout=subprocess.DEVNULL,
+                                    stderr=subprocess.DEVNULL)
+            if result.returncode:
+                fail(f"Cannot {args[0]} {args[-1]}. Check the policy and authorized age key.")
+
+        for path in files:
+            sops("decrypt", path)
+            sops("updatekeys", "--yes", path)
+            if (stage / path).read_bytes() != path.read_bytes():
+                fail(f"Reconcile existing recipient drift in {path} first.")
+        (stage / config).write_text(updated)
+        for path in files:
+            sops("updatekeys", "--yes", path)
+            if recipient not in (stage / path).read_text():
+                fail(f"Missing new recipient in {path}.")
+        for path in [*files, config]:
+            (stage / path).replace(path)
+    print(f"Review {host} enrollment:", config, *files)
+    print("Commit with the host declaration and use that clean revision on the USB before make install.")
+
+
+try:
+    enroll(*sys.argv[1:])
+except (OSError, ValueError, subprocess.CalledProcessError) as error:
+    fail(str(error))

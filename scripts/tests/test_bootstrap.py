@@ -15,7 +15,8 @@ class BootstrapTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.home = Path(tmp.name)
-        self.env = dict(os.environ, HOME=tmp.name, XDG_CONFIG_HOME=tmp.name)
+        self.env = dict(PATH=os.environ["PATH"], HOME=tmp.name, XDG_CONFIG_HOME=tmp.name,
+                        NIX_REMOTE="dummy://")
         self.target = self.home / ".config/sops/age/keys.txt"
         self.source = self.home / "backup key"
         self.other = self.home / "other"
@@ -53,7 +54,83 @@ class BootstrapTest(unittest.TestCase):
                                      "--input-type", fmt, "--output-type", fmt,
                                      "/dev/stdin", input=value)
             (self.home / "secrets" / name).write_text(encrypted + "\n")
-        (self.home / ".sops.yaml").write_text(f"keys:\n  - &other {other}\n  - &fixture {recipient}\n")
+        rules = "".join(
+            f"  - path_regex: secrets/{pattern}$\n    key_groups:\n      - age:\n"
+            "          - *fixture\n          - *other\n"
+            for pattern in (r"amp-runner-(personal|work)\.env", "ssh-config", r"aws\.yaml")
+        )
+        (self.home / ".sops.yaml").write_text(
+            f"keys:\n  - &other {other}\n  - &fixture {recipient}\n\ncreation_rules:\n{rules}"
+        )
+
+    def enrollment(self):
+        self.fixtures()
+        shutil.copy(ROOT / "Makefile", self.home)
+        (self.home / "scripts").mkdir()
+        for script in ("enroll-age", "host-secrets"):
+            shutil.copy(ROOT / "scripts" / script, self.home / "scripts")
+        self.command("age-keygen", "-pq", "-o", "new")
+        (self.home / "new.pub").write_text(self.command("age-keygen", "-y", "new") + "\n")
+        self.env["SOPS_AGE_KEY_FILE"] = str(self.source)
+
+    def test_enroll_only_consumed_files(self):
+        self.enrollment()
+        # Exercise the shared Nix selector with multiple secrets in one file.
+        self.stub("nix", f'''[[ $5 == .#nixosConfigurations.nixos2.config.home-manager.users.zekus.sops.secrets ]] || exit 1
+          exec {shutil.which("nix")} --extra-experimental-features nix-command eval --raw --expr '{{
+            ssh.sopsFile = "/fixture/ssh-config";
+            arn.sopsFile = "/fixture/aws.yaml";
+            mfa.sopsFile = "/fixture/aws.yaml";
+            runner.sopsFile = "/fixture/amp-runner-personal.env";
+          }}' --apply "$7"''')
+        excluded = self.home / "secrets/amp-runner-work.env"
+        before = excluded.read_bytes()
+        self.command("make", "enroll-age", "HOST=nixos2", "RECIPIENT=new.pub")
+        self.assertEqual(before, excluded.read_bytes())
+        for key in (self.source, self.other, self.home / "new"):
+            self.env["SOPS_AGE_KEY_FILE"] = str(key)
+            for path in (self.home / "secrets").iterdir():
+                if key.name == "new" and path == excluded:
+                    with self.assertRaises(subprocess.CalledProcessError):
+                        self.command("sops", "decrypt", path)
+                else:
+                    self.assertIn("PRIVATE_TEST_VALUE", self.command("sops", "decrypt", path))
+        self.command(self.bash, ROOT / "scripts/restore-age", "nixos2", "new")
+
+    def test_enrollment_refusals_leave_checkout_untouched(self):
+        self.enrollment()
+        paths = [self.home / ".sops.yaml", *(self.home / "secrets").iterdir()]
+        before = [p.read_bytes() for p in paths]
+        for host, public, key, reason in (
+            ("fixture", "new.pub", self.source, "already registered"),
+            ("", "new.pub", self.source, "Use make enroll-age"),
+            ("nixos2", "new", self.source, "one public"),
+            ("nixos2", "new.pub", self.home / "new", "Cannot decrypt"),
+        ):
+            self.env["SOPS_AGE_KEY_FILE"] = str(key)
+            with self.assertRaises(subprocess.CalledProcessError) as failure:
+                self.command("make", "enroll-age", f"HOST={host}", f"RECIPIENT={public}")
+            self.assertIn(reason, failure.exception.stderr)
+            self.assertNotIn("AGE-SECRET-KEY", failure.exception.stderr)
+            self.assertEqual(before, [p.read_bytes() for p in paths])
+
+    def test_next_steps_follow_desktop_configuration(self):
+        for enabled in ("true", "false"):
+            config = f'''{{
+              users.users = {{ zekus.isNormalUser = true; daemon.isNormalUser = false;
+                              guest.isNormalUser = {enabled}; }};
+              programs._1password.enable = {enabled};
+              services.tailscale.enable = {enabled};
+              home-manager.users.zekus.services.amp-runners.enable = {enabled};
+            }}'''
+            steps = self.command(shutil.which("nix"), "--extra-experimental-features", "nix-command",
+                                 "eval", "--impure", "--raw", "--expr", config,
+                                 "--apply", f"import {ROOT}/nix/provision/next-steps.nix")
+            self.assertEqual(steps.startswith("make keys"), enabled == "true")
+            self.assertNotIn("passwd zekus", steps)
+            self.assertNotIn("passwd daemon", steps)
+            for item in ("passwd guest", "tailscale up", "Amp runners"):
+                self.assertEqual(item in steps, enabled == "true")
 
     def restore(self, *args, code=1):
         run = subprocess.run([self.bash, ROOT / "scripts/restore-age", "fixture", *args],

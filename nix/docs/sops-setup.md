@@ -65,7 +65,42 @@ The printed **public** key must match the host's recipient in `.sops.yaml`.
 Restoring the original authorized key does not require `updatekeys`. Keep its
 private backup off-machine; never commit it or send it through chat.
 
-### Enroll a new host or replace a lost host key
+### Enroll a new NixOS workstation
+
+To keep `nixos` and add `nixos2`, first [declare `nixos2`](adding-hosts.md)
+on a trusted machine with access to the required secrets. Do this **before
+install**, never in the staged recovery checkout. Skip this for a reinstall.
+
+1. On a trusted system, generate a distinct identity on private, encrypted
+   backup media outside the checkout. Use a fresh path. Keep the private file
+   for bootstrap or back it up as the `sops-age-nixos2` 1Password Document.
+
+   ```nu
+   age-keygen -pq -o /media/backup/nixos2.txt
+   age-keygen -y /media/backup/nixos2.txt | save /media/backup/nixos2.pub
+   ```
+
+2. Transfer only `nixos2.pub` to the authorized machine and verify its contents
+   against the generated public recipient. From the reviewed checkout, with
+   the new host visible to the flake, use the **authorized machine's** key:
+
+   ```nu
+   $env.SOPS_AGE_KEY_FILE = ($env.HOME | path join ".config/sops/age/keys.txt")
+   nix develop -c make enroll-age HOST=nixos2 RECIPIENT=/path/to/nixos2.pub
+   jj diff --stat
+   ```
+
+   The command adds `&nixos2` and rewraps only the files selected by the same
+   Home Manager declarations bootstrap checks. The example desktop uses SSH
+   metadata and AWS config, neither Amp token. Existing hosts keep access.
+   The command refuses existing identities and doesn't commit or transfer files.
+3. Review `.sops.yaml` and the affected ciphertext with the host declaration.
+   Commit them together and make that revision available to the USB. Start
+   [installation](../README.md) from a clean clone of it. After booting from
+   disk, run `make bootstrap HOST=nixos2 AGE_KEY=/media/backup/nixos2.txt`
+   or use `AGE_KEY=1password`. Don't pull or restage files in recovery.
+
+### Enroll other targets or replace a lost host key
 
 1. **On the new machine**, only if no key exists at that path, generate a unique
    post-quantum key and store the file as a 1Password Document titled
