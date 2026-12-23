@@ -87,9 +87,14 @@ run_guest() {
   local name=$1 dir=$2 installer=$3 software=$4 with_media=${5:-0} serial iso
   is_running "$dir" && die "lab '$name' is already running"
   local extra=()
+  if [[ -e $dir/keep.img || -L $dir/keep.img ]]; then
+    [[ -f $dir/keep.img && ! -L $dir/keep.img ]] || die "invalid preservation disk"
+    extra+=(-drive "if=none,id=keep,format=raw,file=$dir/keep.img"
+      -device "virtio-blk-pci,drive=keep,serial=nixlab-keep")
+  fi
   if [[ $with_media == 1 ]]; then
     [[ -f $dir/media.img ]] || die "lab '$name' has no media; run 'prepare' first"
-    extra=(-drive "if=none,id=media,format=raw,readonly=on,file=$dir/media.img"
+    extra+=(-drive "if=none,id=media,format=raw,readonly=on,file=$dir/media.img"
       -device "virtio-blk-pci,drive=media,serial=nixlab-media")
   fi
   serial=$(field "$dir" serial)
@@ -107,7 +112,7 @@ run_guest() {
     -name "nixos-lab:$name" \
     -nodefaults -no-user-config -nic none \
     -sandbox on,obsolete=deny,elevateprivileges=deny,spawn=deny,resourcecontrol=deny \
-    -machine q35,accel=kvm -cpu host -smp "$CPUS" -m "${MEMORY_GIB}G" \
+    -machine q35,accel=kvm -cpu host,svm=off,vmx=off -smp "$CPUS" -m "${MEMORY_GIB}G" \
     -drive "if=pflash,format=raw,unit=0,readonly=on,file=$LAB_OVMF_CODE" \
     -drive "if=pflash,format=raw,unit=1,file=$dir/OVMF_VARS.fd" \
     -drive "if=none,id=disk0,format=qcow2,discard=unmap,file=$dir/disk.qcow2" \
@@ -230,6 +235,7 @@ cmd_prepare() {
 
   host_dir=$checkout/nix/hosts/nixos
   [[ -f $host_dir/hardware-configuration.nix ]] || die "revision lacks nix/hosts/nixos"
+  mv "$host_dir/configuration.nix" "$host_dir/workstation.nix"
   install -m 0644 "$LAB_GUEST_TEMPLATES"/*.nix "$host_dir/"
   printf '%s\n' "# DISPOSABLE LAB GUEST: the lab disk, addressed by its generated serial." \
     '{' '  imports = [../../provision/disks/uefi-ext4.nix];' \
@@ -271,15 +277,18 @@ cmd_prepare() {
 
   echo "Building the guest recovery and desktop generations on this host..."
   mkdir -p "$snap/gcroots"
-  local flake="git+file://$checkout" recovery
-  nix build --impure --out-link "$snap/gcroots/recovery" "$flake#recoveryConfigurations.nixos.config.system.build.toplevel"
+  local flake="git+file://$checkout" recovery output
+  for output in toplevel formatMount; do
+    nix build --impure --out-link "$snap/gcroots/$output" "$flake#recoveryConfigurations.nixos.config.system.build.$output"
+  done
   nix build --impure --out-link "$snap/gcroots/desktop" "$flake#nixosConfigurations.nixos.config.system.build.toplevel"
-  recovery=$(readlink "$snap/gcroots/recovery")
+  recovery=$(readlink "$snap/gcroots/toplevel")
 
   echo "Writing read-only media: recovery closure, flake inputs, checkout and tools"
   stage=$snap/media
   mkdir "$stage"
-  nix copy --to "file://$stage/cache?compression=zstd" "$recovery" "$LAB_GUEST_TOOLS"
+  nix copy --to "file://$stage/cache?compression=zstd" "$recovery" "$LAB_GUEST_TOOLS" \
+    "$(readlink "$snap/gcroots/formatMount")"
   nix flake archive --to "file://$stage/cache?compression=zstd" "$flake"
   tar -C "$snap" -cf "$stage/dotfiles.tar" checkout
   printf '%s\n' "$recovery" >"$stage/recovery"
@@ -301,6 +310,11 @@ EOF
   rm -f "$dir/media.img"
   mkfs.ext4 -q -L nixlab-media -d "$stage" "$dir/media.img" "${size_kib}k"
   rm -rf --one-file-system -- "$stage"
+  # Writable and persistent: preparing new media must never restore the marker.
+  if [[ ! -e $dir/keep.img && ! -L $dir/keep.img ]]; then
+    printf 'preserve %s\n' "$(field "$dir" serial)" >"$dir/keep.img"
+    truncate -s 16M "$dir/keep.img"
+  fi
   echo "Prepared lab '$name' from $commit; media $(du -h "$dir/media.img" | cut -f1)"
 }
 
@@ -375,11 +389,15 @@ cmd_removal_check() {
     diff <(tr ',' '\n' <<<"$a") <(tr ',' '\n' <<<"$b") || true
     die "removal check: production outputs changed when the lab was removed"
   fi
-  make -s -C "$bare" -n install-plan HOST=nixos | grep -q 'scripts/install-plan --host "nixos"' ||
-    die "removal check: make install-plan is unusable without the lab"
+  local recipes
+  recipes=$(make -s -C "$bare" -n install-plan install install-finish HOST=nixos)
+  [[ $recipes == *'scripts/install-plan --host '* && $recipes == *'scripts/install "install" '* &&
+    $recipes == *'scripts/install "install-finish" '* ]] || die "removal check: missing local install recipe"
   bash -n "$bare/scripts/install-plan"
+  bash -n "$bare/scripts/install"
+  test -f "$bare/nix/provision/install-target.nix"
   echo "Removal check passed for $commit: NixOS, recovery, Home Manager, Darwin,"
-  echo "example and setup outputs are identical without the lab; install-plan still works."
+  echo "example and setup outputs are identical without the lab; local install targets remain."
 }
 
 cmd_boot() {

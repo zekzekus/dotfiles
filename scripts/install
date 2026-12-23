@@ -1,0 +1,112 @@
+#!/usr/bin/env bash
+# Local live installer. Never switch the running system or destroy a layout.
+set -euo pipefail
+shopt -s inherit_errexit
+
+die() { echo "install: $*" >&2; exit 1; }
+
+action=${1:-} host=${2:-}
+[[ $action == install || $action == install-finish ]] || die 'Use make install or make install-finish.'
+[[ -z ${INSTALL_REMOTE:-} ]] || die 'Remote installation is not supported.'
+[[ $host =~ ^[a-z][a-z0-9-]{0,62}$ ]] || die 'Select an explicit HOST=<name>.'
+[[ -f nix/hosts/$host/disk-config.nix ]] || die "No disko storage declared for $host."
+[[ -e /etc/NIXOS && -d /sys/firmware/efi && $(findmnt -nro FSTYPE -M /) == tmpfs &&
+   $(findmnt -nro FSTYPE -M /iso) == iso9660 ]] || die 'Boot the NixOS live installer in UEFI mode.'
+[[ -t 0 && -t 1 ]] || die 'Use an interactive console.'
+for tool in git nix jq lsblk wipefs nixos-generate-config nixos-install nixos-enter sudo; do
+  command -v "$tool" >/dev/null || die "Missing tool: $tool"
+done
+
+# Generate in a private clone, never in the reviewed source. This same tree is
+# evaluated, installed and handed to the user, without the installer's Git config.
+revision=$(git rev-parse HEAD)
+changes=$(git status --porcelain)
+[[ -z $changes ]] || die 'Start from a clean, reviewed Git checkout.'
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+git clone -q --no-local --single-branch "$PWD" "$work/checkout"
+cd "$work/checkout"
+git remote remove origin
+[[ $(git rev-parse HEAD) == "$revision" ]] || die 'Source revision changed.'
+hardware=nix/hosts/$host/hardware-configuration.nix
+sudo nixos-generate-config --no-filesystems --show-hardware-config | tee "$work/hardware.nix"
+mv -T "$work/hardware.nix" "$hardware"
+git add -- "$hardware"
+tree=$(git write-tree)
+echo "Recovery for $host from $revision plus generated hardware:"
+git --no-pager diff --cached --stat
+if [[ $action == install ]]; then
+  bash scripts/install-plan --host "$host"
+fi
+nix=(nix --extra-experimental-features 'nix-command flakes')
+config="$PWD#recoveryConfigurations.$host.config"
+device=$("${nix[@]}" eval --impure --no-update-lock-file --raw "$config" --apply 'import ./nix/provision/install-target.nix')
+[[ $device =~ ^/dev/disk/by-id/[a-zA-Z0-9_][a-zA-Z0-9_.:+-]*$ && -b $device ]] || die 'Expected an attached by-id disk.'
+"${nix[@]}" build --impure --no-update-lock-file -o "$work/system" "$config.system.build.toplevel"
+system=$(readlink -e "$work/system")
+
+# Re-read the whole inventory after confirmation. A by-id link can be retargeted,
+# and lsblk alone can miss signatures that udev has not discovered yet.
+blank_disk() {
+  local path iso parents mounts signatures
+  path=$(readlink -e "$device")
+  iso=$(findmnt -nro SOURCE -M /iso)
+  parents=$(lsblk -snrpo NAME "$iso")
+  [[ -n $parents && $'\n'$parents$'\n' != *$'\n'"$path"$'\n'* ]] || die 'Refusing installer medium.'
+  mounts=$(findmnt -nro TARGET)
+  [[ ! -L /mnt && ! $mounts =~ (^|[[:space:]])/mnt(/|[[:space:]]|$) ]] || die 'Keep /mnt free for installation.'
+  signatures=$(sudo -n wipefs --no-act --noheadings --output TYPE "$device")
+  [[ -z $signatures ]] || die 'Target has disk signatures.'
+  lsblk -Jb -o NAME,PATH,MAJ:MIN,TYPE,SIZE,SERIAL,RO,MOUNTPOINTS | jq -ec --arg path "$path" '
+    .blockdevices as $all | $all[] | select(.path == $path) |
+    select(.type == "disk" and .ro == false and .size >= 17179869184 and
+      (.serial | strings | test("\\S")) and (.children // [] | length == 0) and
+      (.mountpoints | all(. == null))) | .serial as $serial |
+    select([$all[] | select(.serial == $serial)] | length == 1)' || die 'Need a unique, unused, writable disk of at least 16 GiB.'
+}
+
+check_mounts() {
+  local mounts
+  mounts=$(findmnt -nrR -o TARGET -M /mnt)
+  [[ $mounts == $'/mnt\n/mnt/boot' ]] || die 'Expected only recovery root and boot under /mnt.'
+  findmnt -n -M /mnt -S "$device-part3" -t ext4 >/dev/null || die 'Wrong root device.'
+  findmnt -n -M /mnt/boot -S "$device-part1" -t vfat >/dev/null || die 'Wrong EFI device.'
+}
+
+if [[ $action == install ]]; then
+  "${nix[@]}" build --impure --no-update-lock-file -o "$work/layout" "$config.system.build.formatMount"
+  sudo -v
+  before=$(blank_disk)
+  echo "Unencrypted installation on $before"
+  read -r -p "Type the full disk ID to format $device: " answer
+  [[ $answer == "$device" ]] || die 'Confirmation did not match. Nothing formatted.'
+  after=$(blank_disk)
+  [[ $before == "$after" ]] || die 'Disk identity changed. Nothing formatted.'
+  sudo -n "$work/layout/bin/disko-format-mount"
+  check_mounts
+  sudo nixos-install --root /mnt --system "$system" --no-root-passwd --no-channel-copy
+  printf '%s\n' "$revision $tree $system" | sudo tee /mnt/var/lib/recovery-install >/dev/null
+fi
+
+check_mounts
+[[ $(sudo cat /mnt/var/lib/recovery-install) == "$revision $tree $system" &&
+   $(sudo readlink -e /mnt/nix/var/nix/profiles/system) == "$system" ]] || die 'Mounted installation does not match this checkout and recovery generation.'
+echo "Resume this step with make install-finish HOST=$host while the target is mounted."
+home=/mnt/home/zekus
+dest=$home/devel/tools/dotfiles
+owner=$(sudo stat -c '%u:%g' "$home")
+[[ $owner == 1000:* && $(sudo realpath -m "$dest") == "$dest" ]] || die 'Unexpected home ownership or symlink.'
+if ! sudo test -e "$dest"; then
+  sudo install -d -o 1000 -g "${owner#*:}" "$home/devel" "$home/devel/tools"
+  stage=$(sudo mktemp -d "$home/devel/tools/.install.XXXXXXXX")
+  sudo cp -a "$PWD/." "$stage/"
+  sudo chown -hR "$owner" "$stage"
+  sudo mv -Tn "$stage" "$dest"
+fi
+checkout=(sudo -u '#1000' git -C "$dest")
+[[ $("${checkout[@]}" rev-parse HEAD) == "$revision" && $("${checkout[@]}" write-tree) == "$tree" ]] || die 'Refusing to replace a different checkout.'
+"${checkout[@]}" diff --quiet || die 'Checkout has local changes.'
+echo 'Set the local password for zekus:'
+sudo nixos-enter --root /mnt -- /nix/var/nix/profiles/system/sw/bin/passwd zekus
+sudo nixos-enter --root /mnt -- /nix/var/nix/profiles/system/sw/bin/passwd -S zekus | grep '^zekus P '
+echo 'Recovery is ready. Power off and remove installation media before booting.'

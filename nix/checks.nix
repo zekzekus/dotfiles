@@ -71,9 +71,9 @@ in {
         } ''
           cd ${pkgs.lib.fileset.toSource {
             root = ./..;
-            fileset = pkgs.lib.fileset.unions [../Makefile ../scripts/install-plan ../scripts/tests/test_install_plan.py];
+            fileset = pkgs.lib.fileset.unions [../Makefile ../scripts/install-plan ../scripts/install ../scripts/tests/test_install_plan.py];
           }}
-          shellcheck scripts/install-plan
+          shellcheck scripts/install-plan scripts/install
           python3 -B -m unittest discover -s scripts/tests -p test_install_plan.py -v
           touch $out
         '';

@@ -40,6 +40,10 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+if [[ -n ${INSTALL_REMOTE:-} ]]; then
+  error "Remote installation is not supported. Refusing to select a local disk."
+  finish
+fi
 if [[ -z $host ]]; then
   error "No host selected. Name it explicitly: make install-plan HOST=<name>. The machine's current hostname is never used."
   finish
@@ -86,7 +90,7 @@ apply='c: if !(c ? disko) then null else builtins.mapAttrs (_: d: {
 # Nix warnings go to stderr and must never reach the JSON parser.
 eval_log=$(mktemp)
 trap 'rm -f "$eval_log"' EXIT
-if ! layout=$(nix --extra-experimental-features 'nix-command flakes' eval --impure --json \
+if ! layout=$(nix --extra-experimental-features 'nix-command flakes' eval --impure --no-update-lock-file --json \
   "$PWD#recoveryConfigurations.$host.config" --apply "$apply" 2>"$eval_log"); then
   error "Cannot evaluate recoveryConfigurations.$host:"
   tail -20 "$eval_log" | sed 's/^/      /'
@@ -111,7 +115,7 @@ targets=()
 while IFS=$'\x1f' read -r key device; do
   echo
   info "Layout disk '$key' -> $device"
-  if [[ $device != /dev/disk/by-id/* ]]; then
+  if [[ ! $device =~ ^/dev/disk/by-id/[a-zA-Z0-9_][a-zA-Z0-9_.:+-]*$ ]]; then
     error "Target must be a stable /dev/disk/by-id path, not '$device'."
     continue
   fi
@@ -141,13 +145,14 @@ while IFS=$'\x1f' read -r key device; do
     error "Serial $serial is ambiguous: more than one attached disk reports it."
   fi
   [[ $(jq -r .ro <<<"$row") != true ]] || error "/dev/$name is read-only."
-  mounted=$(lsblk -nr -o MOUNTPOINTS "/dev/$name" | grep -v '^$' || true)
+  mounted=$(lsblk -nr -o MOUNTPOINTS "/dev/$name" | sed '/^$/d')
   if [[ -n $mounted ]]; then
     error "/dev/$name has mounted filesystems or active swap: $(tr '\n' ' ' <<<"$mounted")"
   fi
-  existing=$(lsblk -nr -o NAME,FSTYPE,LABEL,SIZE "/dev/$name" | tail -n +2 || true)
-  if [[ -n $existing || -n $(lsblk -ndr -o FSTYPE,PTTYPE "/dev/$name" | tr -d ' ') ]]; then
-    info "ERASE all existing data on /dev/$name:"
+  existing=$(lsblk -nr -o NAME,FSTYPE,LABEL,SIZE "/dev/$name" | tail -n +2)
+  signatures=$(lsblk -ndr -o FSTYPE,PTTYPE "/dev/$name" | tr -d ' ')
+  if [[ -n $existing || -n $signatures ]]; then
+    error "Not a blank disk: /dev/$name has partitions, dependents or signatures."
     lsblk -o NAME,FSTYPE,LABEL,SIZE "/dev/$name" | sed 's/^/        /'
   else
     info "ERASE /dev/$name (no partitions or filesystems detected)"

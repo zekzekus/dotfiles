@@ -4,17 +4,11 @@
 {
   common,
   lib,
-  options,
   ...
 }: {
-  config = lib.mkMerge [
-    {services.tailscale.enable = lib.mkForce false;}
-    # The recovery generation has no Home Manager; the full system does.
-    (lib.optionalAttrs (options ? home-manager) {
-      home-manager.users.${common.username} = {
-        services.amp-runners.enable = lib.mkForce false;
-        services.rex.enable = lib.mkForce false;
-      };
-    })
-  ];
+  services.tailscale.enable = lib.mkForce false;
+  home-manager.users.${common.username} = {
+    services.amp-runners.enable = lib.mkForce false;
+    services.rex.enable = lib.mkForce false;
+  };
 }

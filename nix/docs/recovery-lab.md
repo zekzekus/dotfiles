@@ -6,8 +6,8 @@ Disposable QEMU/KVM guests for rehearsing installation and recovery on the
 Linux desktop without touching its disks, credentials or network identity.
 The lab boots the pinned NixOS installer on a blank disk, carries an isolated
 copy of the repository to it on read-only media and runs the real commands
-there. Today that is `make install-plan`; formatting, installation and
-bootstrap are not implemented yet.
+there. The offline rehearsal ends at an independent recovery console. Do not
+restore personal credentials or switch to the desktop.
 
 The lab is removable test infrastructure. It owns `nix/lab/`, `scripts/lab`,
 its tests and this page. Production builders, hosts, modules and provisioning
@@ -26,32 +26,58 @@ path, block device or SSH destination.
 | `make lab-prepare LAB=local` | With the guest off: export a revision into an isolated guest snapshot, build its recovery and desktop systems on this host and write the lab's read-only media disk. `REV=<commit>` picks the revision; the default is Git `HEAD`, the parent of a jj working copy. |
 | `make lab-boot LAB=local` | Boot the lab's disk. `INSTALLER=1` attaches the installer ISO and boots it first; `MEDIA=1` attaches the prepared media. |
 | `make lab-destroy LAB=local` | Show the lab directory and delete it after you type the lab name. Refuses running guests, symlinks and directories the launcher did not create. |
-| `make lab-removal-check` | Delete the harness and its wiring in a throwaway copy of `REV` and prove every production output evaluates identically and `install-plan` still works. Evaluation only. |
+| `make lab-removal-check` | Delete the harness and its wiring in a throwaway copy of `REV`, compare production outputs and dry-run the local install targets. No installation. |
 
 Add `SOFTWARE=1` to `lab-new` or `lab-boot` for plain `virtio-vga` without
 VirGL when diagnosing rendering. The make targets wrap `nix run .#lab`.
 
-## Rehearse an installation plan offline
+## Rehearse a local recovery install offline
 
 ```nu
 make lab-new LAB=local         # then power the guest off: sudo poweroff
 make lab-prepare LAB=local
+open --raw ~/.local/state/nixos-lab/local/keep.img | hash sha256
 make lab-boot LAB=local INSTALLER=1 MEDIA=1
 ```
 
 In the guest window (bash):
 
 ```sh
-sudo mkdir -p /mnt/media
-sudo mount -o ro /dev/disk/by-id/virtio-nixlab-media /mnt/media
-/mnt/media/import
+sudo mount --mkdir -o ro /dev/disk/by-id/virtio-nixlab-media /media
+/media/import
 cd ~/dotfiles
 make install-plan HOST=nixos
+sudo head -n1 /dev/disk/by-id/virtio-nixlab-keep
+make install HOST=nixos
 ```
 
-`import` is lab transport only. It copies the recovery closure, the flake
-inputs and Make into the live system's store and unpacks the snapshot to
-`~/dotfiles`; a real installation fetches these online instead.
+`import` copies the recovery and disko closures, flake inputs and Make into the
+live system's store and unpacks the snapshot to `~/dotfiles`. Keep `/mnt` free.
+Decline Nix prompts to trust extra caches or keys. The offline install needs
+neither. A dirty-tree warning in the temporary clone reflects generated hardware.
+Confirm **only** the 128 GiB disk matching the launcher's serial. The small
+writable `nixlab-keep` disk and the read-only media must be listed as preserved.
+Use a disposable password. To test a retry, interrupt at the password prompt
+and run `make install-finish HOST=nixos` without unmounting anything.
+
+After success, run `sudo poweroff` in the guest and `make lab-boot LAB=local`
+on the host with neither media flag. Log in as `zekus` and check in guest Bash:
+
+```sh
+sudo id -u
+lsblk -o NAME,SIZE,SERIAL,FSTYPE,MOUNTPOINTS
+sudo head -n1 /dev/disk/by-id/virtio-nixlab-keep
+cd ~/devel/tools/dotfiles
+git status --short
+find . ! -user zekus -print -quit
+systemctl --no-pager --failed
+sudo poweroff
+```
+
+Expect UID 0 from sudo, the same marker, only generated hardware staged, no
+foreign-owned file and no failed units. Compare the host-side `keep.img` hash
+again after shutdown. Re-preparing replaces the snapshot and its synthetic
+identity, so use a fresh lab name for another install.
 
 ## What the guest snapshot changes
 
@@ -59,8 +85,10 @@ inputs and Make into the live system's store and unpacks the snapshot to
 Git configuration, then starts a fresh one-commit repository. Only these
 files differ from the source revision:
 
-- `nix/hosts/nixos/hardware-configuration.nix` describes QEMU hardware and
-  imports `disk-config.nix` and `lab-guest.nix` (templates in `nix/lab/guest`).
+- `nix/hosts/nixos/hardware-configuration.nix` models QEMU for the offline
+  build. The installer regenerates it. A snapshot-only `configuration.nix`
+  imports the original as `workstation.nix`, `disk-config.nix` and `lab-guest.nix`
+  so probing cannot remove storage or isolation policy.
 - `disk-config.nix` points the shared `uefi-ext4` layout at the lab disk's
   generated serial.
 - `lab-guest.nix` keeps Tailscale, the Amp runners and Rex off, including
@@ -76,8 +104,8 @@ The source checkout is only read.
 
 - Every guest gets 4 vCPUs, 12 GiB RAM, its own disk serial (`nixlab-…`),
   UEFI variable store and directory under `~/.local/state/nixos-lab/<name>`
-  (mode 0700). The guest sees only that virtio disk, the installer DVD and,
-  with `MEDIA=1`, the read-only media disk.
+  (mode 0700). Prepared guests also have a persistent 16 MiB writable marker
+  disk. The installer DVD and the read-only media disk attach separately.
 - QEMU starts with `-nodefaults` and **no network device**. There is no NIC,
   port forward, shared folder, clipboard agent, USB passthrough or host disk.
   Unprivileged QEMU user networking cannot block the LAN, tailnet or host

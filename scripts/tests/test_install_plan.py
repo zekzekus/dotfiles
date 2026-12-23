@@ -23,6 +23,7 @@ class InstallPlanTest(unittest.TestCase):
         shutil.copy(ROOT / "Makefile", self.repo / "Makefile")
         (self.repo / "scripts").mkdir()
         shutil.copy(ROOT / "scripts/install-plan", self.repo / "scripts/install-plan")
+        shutil.copy(ROOT / "scripts/install", self.repo / "scripts/install")
         self.bin = self.base / "bin"
         self.bin.mkdir()
         self.evaluated = self.base / "evaluated"
@@ -59,6 +60,16 @@ class InstallPlanTest(unittest.TestCase):
     def test_rejects_invalid_and_unknown_hosts_before_evaluating(self):
         self.assertIn("Invalid host name", self.plan("make", "-s", "install-plan", "HOST=../fixture"))
         self.assertIn("No host 'other'", self.plan("make", "-s", "install-plan", "HOST=other"))
+        self.assertFalse(self.evaluated.exists())
+
+    def test_local_install_and_retry_require_an_explicit_provisionable_host(self):
+        for target in ("install", "install-finish"):
+            for args, refusal in [([], "explicit HOST"), (["HOST=fixture"], "No disko storage"),
+                                  (["HOST=fixture", "REMOTE=other"], "Remote installation is not supported")]:
+                result = subprocess.run(["make", "-s", target, *args], cwd=self.repo,
+                                        env=dict(self.env, HOST="fixture"), text=True, capture_output=True)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn(refusal, result.stderr)
         self.assertFalse(self.evaluated.exists())
 
     def test_rejects_host_without_disko_storage(self):

@@ -29,6 +29,8 @@ help:
 	@echo "  make update-pinned - Update the four pinned applications only"
 	@echo "  make update-emacs  - Refresh Ghostel and Parinfer modules for the current lock"
 	@echo "  make install-plan HOST=nixos - Read-only install preview: disks to erase and keep"
+	@echo "  make install HOST=nixos - Live installer only: confirm a blank disk and install recovery"
+	@echo "  make install-finish HOST=nixos - Resume checkout and password setup on mounted recovery"
 	@echo "  make lab-check     - Disposable VM recovery lab (see nix/docs/recovery-lab.md)"
 	@echo "  make check         - Run all checks (format, deadnix, statix)"
 	@echo "  make fmt           - Format all Nix files with alejandra"
@@ -127,10 +129,15 @@ update-helium:
 .NOTPARALLEL: update-pinned
 update-pinned: update-amp update-amp-acp update-grokbot update-helium
 
-# Read-only installation preview. HOST must be given on the command line: a
-# live installer's own hostname is `nixos` too, so it never selects a host.
+# A live installer's own hostname is `nixos` too. Only accept an explicit HOST.
+.PHONY: install install-finish
+install-plan install install-finish: export INSTALL_HOST := $(if $(filter command line,$(origin HOST)),$(HOST))
+install-plan install install-finish: export INSTALL_REMOTE := $(REMOTE)
 install-plan:
-	@bash scripts/install-plan $(if $(filter command line,$(origin HOST)),--host "$(HOST)")
+	@bash scripts/install-plan --host "$$INSTALL_HOST"
+
+install install-finish:
+	@bash scripts/install "$@" "$$INSTALL_HOST"
 
 check:
 	@echo "Checking flake..."

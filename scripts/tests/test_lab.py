@@ -172,8 +172,18 @@ class LabTest(unittest.TestCase):
         self.assertIn(f"virtio-{serial}", (checkout / "nix/hosts/nixos/disk-config.nix").read_text())
         self.assertNotIn("# physical hardware-configuration.nix",
                          (checkout / "nix/hosts/nixos/hardware-configuration.nix").read_text())
-        self.assertEqual((checkout / "nix/hosts/nixos/configuration.nix").read_text(),
+        wrapper = (checkout / "nix/hosts/nixos/configuration.nix").read_text()
+        for name in ("workstation.nix", "disk-config.nix", "lab-guest.nix"):
+            self.assertIn(f"./{name}", wrapper)
+        self.assertEqual((checkout / "nix/hosts/nixos/workstation.nix").read_text(),
                          "# physical configuration.nix")
+        with (lab / "keep.img").open("rb") as disk:
+            self.assertEqual(disk.readline(), f"preserve {serial}\n".encode())
+        for media in (True, False):
+            self.lab("boot", "local", *(["--media"] if media else []))
+            args = self.qemu_args()
+            self.assertIn(f"if=none,id=keep,format=raw,file={lab}/keep.img", args)
+            self.assertEqual(f"if=none,id=media,format=raw,readonly=on,file={lab}/media.img" in args, media)
         for name, (fmt, _) in plaintexts.items():
             path = str(checkout / "secrets" / name)
             dec = lambda key: subprocess.run(

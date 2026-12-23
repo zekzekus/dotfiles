@@ -18,17 +18,30 @@ For an additional machine, declare it using [Adding a Host](docs/adding-hosts.md
 after cloning, then return to credentials here. For a reinstall, retain the
 existing host identity and restore its backups instead.
 
-**Installing onto blank disks (in progress).** Each NixOS host also has a
-minimal console system, `recoveryConfigurations.<host>`, built from the host's
-own hardware and storage files. A host whose `disk-config.nix` names a target
-disk by stable ID and a layout from `nix/provision/disks` can be previewed
-from the booted NixOS installer with `make install-plan HOST=<host>`. It never
-writes: it shows the boot mode, the exact disk it would erase, the disks it
-keeps and the open decisions, and refuses missing or ambiguous disks, the
-installer medium and mounted or read-only targets. `nixos` keeps its existing
-UUID mounts and has no `disk-config.nix`, so its plan reports that no storage
-is declared. Formatting and installation are not implemented yet; until then
-follow the sequence below on an OS installed by the NixOS installer.
+### Local recovery install (disposable guests only)
+
+**Do not use this on physical hardware.** The physical `nixos` host keeps its
+UUID mounts and has no `disk-config.nix`. Follow the normal sequence below
+for existing machines. The recovery route requires a clean reviewed Git
+checkout, the UEFI NixOS live installer, and a host with the shared
+`uefi-ext4` layout and an explicit `/dev/disk/by-id/…` disk. Keep `/mnt` free.
+
+1. `make install-plan HOST=nixos` is read-only. Check the boot mode, serial,
+   capacity, partitions and preserved disks against the intended machine.
+2. `make install HOST=nixos` probes hardware without filesystems in a private
+   clone and builds `recoveryConfigurations.nixos` and disko before prompting.
+   **Typing the full by-id path authorizes formatting.** Only use a known
+   blank disk (at least 16 GiB). Signature checks cannot detect arbitrary data.
+   The installer rechecks the disk, creates an unencrypted 1 GiB ESP, 8 GiB
+   swap and ext4 root, then runs `nixos-install` without a root password.
+3. Set a disposable password for `zekus` at the console. If interrupted during
+   checkout or password setup, leave both partitions mounted and run
+   `make install-finish HOST=nixos` from the same source. It checks the mounts,
+   revision, generated tree and installed system before resuming. It never
+   formats or reinstalls. For earlier failures stop and inspect the disk.
+4. Power off, detach the media and boot from disk. Verify login, `sudo` and
+   `~/devel/tools/dotfiles` (reviewed HEAD with generated hardware staged).
+   Stop here: this is a console system without Home Manager or personal services.
 
 ## 1. Choose the target and prepare the OS
 
