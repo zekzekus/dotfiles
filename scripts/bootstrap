@@ -14,6 +14,14 @@ read -r revision tree system </var/lib/recovery-install
 git diff --quiet || die 'Review unstaged changes before bootstrap.'
 
 bash scripts/restore-age "$host" "${2:-}"
+# The desktop must mount what the installer created, or it cannot boot.
+mounts() {
+  nix eval --impure --no-update-lock-file --json ".#$1.$host.config" \
+    --apply 'c: {root = c.fileSystems."/".device; boot = c.fileSystems."/boot".device; swap = map (s: s.device) c.swapDevices;}'
+}
+recovery=$(mounts recoveryConfigurations)
+desktop=$(mounts nixosConfigurations)
+[[ $recovery == "$desktop" ]] || die "The desktop would mount $desktop instead of $recovery."
 make doctor HOST="$host" TARGET=nixos FLAKE=.
 read -r -p "Activate $host with integrated Home Manager? [y/N] " answer
 [[ $answer == y ]] || die 'Activation cancelled. Rerun bootstrap to resume with the verified key.'

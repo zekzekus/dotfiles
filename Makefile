@@ -31,8 +31,9 @@ help:
 	@echo "  make install-plan HOST=nixos - Read-only install preview: disks to erase and keep"
 	@echo "  make install HOST=nixos - Live installer only: confirm a blank disk and install recovery (ERASE=1 allows a used disk)"
 	@echo "      REMOTE=user@address HOST_KEY=SHA256:... - Run install-plan, install or install-finish over SSH"
+	@echo "      DISK=/dev/disk/by-id/... - Target disk of a new machine; ADMIN_KEY=file.pub - Key-only SSH into recovery"
 	@echo "  make install-finish HOST=nixos - Resume checkout and password setup on mounted recovery"
-	@echo "  make bootstrap HOST=nixos [AGE_KEY=path] - Verify recovery identity and switch to the desktop"
+	@echo "  make bootstrap HOST=nixos [AGE_KEY=path|1password] - Verify recovery identity and switch to the desktop"
 	@echo "  make lab-check     - Disposable VM recovery lab (see nix/docs/recovery-lab.md)"
 	@echo "  make check         - Run all checks (format, deadnix, statix)"
 	@echo "  make fmt           - Format all Nix files with alejandra"
@@ -137,6 +138,8 @@ install-plan install install-finish bootstrap: export INSTALL_HOST := $(if $(fil
 install-plan install install-finish bootstrap: export INSTALL_REMOTE := $(REMOTE)
 install-plan install install-finish: export INSTALL_HOST_KEY := $(HOST_KEY)
 install-plan install install-finish: export INSTALL_ERASE := $(if $(filter command line,$(origin ERASE)),$(ERASE))
+install-plan install install-finish: export INSTALL_DISK := $(if $(filter command line,$(origin DISK)),$(DISK))
+install-plan install install-finish: export INSTALL_ADMIN_KEY := $(if $(filter command line,$(origin ADMIN_KEY)),$(ADMIN_KEY))
 install-plan:
 	@$(if $(REMOTE),bash scripts/install-remote "$@" "$$INSTALL_HOST",bash scripts/install-plan --host "$$INSTALL_HOST")
 

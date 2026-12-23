@@ -33,7 +33,7 @@
     name = "lab";
     # nix, nix-store and git come from the host so they match the installed
     # daemon and the source checkout.
-    runtimeInputs = with pkgs; [qemu_kvm coreutils util-linux gnugrep gnused gawk gnutar gnumake diffutils e2fsprogs age sops openssh xorriso];
+    runtimeInputs = with pkgs; [qemu_kvm coreutils util-linux gnugrep gnused gawk gnutar gnumake diffutils e2fsprogs age sops openssh xorriso tinyproxy];
     # The launcher realises the installer only when a guest needs it, so
     # `lab check` stays read-only and reports what would be downloaded.
     runtimeEnv = {
@@ -41,6 +41,7 @@
       LAB_OVMF_VARS = "${pkgs.OVMF.fd}/FV/OVMF_VARS.fd";
       LAB_INSTALLER_DRV = builtins.unsafeDiscardOutputDependency installer.drvPath;
       LAB_UBUNTU_DRV = builtins.unsafeDiscardOutputDependency ubuntu.drvPath;
+      LAB_ONLINE_HOSTS = ./online-hosts;
       LAB_GUEST_TEMPLATES = ./guest;
       LAB_GUEST_TOOLS = guestTools;
     };
@@ -59,7 +60,7 @@ in {
     } ''
       cd ${pkgs.lib.fileset.toSource {
         root = ../..;
-        fileset = pkgs.lib.fileset.unions [../../scripts/lab ../../scripts/tests/test_lab.py ./guest];
+        fileset = pkgs.lib.fileset.unions [../../scripts/lab ../../scripts/install-inputs ../../scripts/tests/test_lab.py ./guest];
       }}
       shellcheck scripts/lab
       python3 -B -m unittest discover -s scripts/tests -p test_lab.py -v

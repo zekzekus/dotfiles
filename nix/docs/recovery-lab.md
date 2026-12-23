@@ -24,6 +24,7 @@ path, block device or SSH destination.
 | `make lab-check` | Read-only preflight: KVM access, CPU, RAM, disk headroom, display, OpenGL and whether the installer ISO still needs downloading or building. |
 | `make lab-new LAB=local` | Create the lab with a blank 128 GiB sparse disk and fresh UEFI variables, then open a QEMU window on the installer. `UBUNTU=1` instead creates a pinned Ubuntu server to convert and does not start it. |
 | `make lab-prepare LAB=local` | With the guest off: export a revision into an isolated guest snapshot, build its recovery and desktop systems on this host and write the lab's read-only media disk. `REV=<commit>` picks the revision; the default is Git `HEAD`, the parent of a jj working copy. |
+| `make lab-online LAB=local LOGIN=nixos` | While it runs, give a guest booted with `SSH=1` a filtered web proxy to the package hosts. |
 | `make lab-desktop LAB=local` | With the prepared guest off: package its desktop cache and separate synthetic key disk. Does not rotate the identity. |
 | `make lab-boot LAB=local` | Boot the lab's disk. `INSTALLER=1` boots the ISO first; `MEDIA=1` attaches recovery media. Use `DESKTOP=1` and `KEY=1` only without the ISO. `SSH=1` forwards `127.0.0.1:2222` to the guest's SSH server. |
 | `make lab-destroy LAB=local` | Show the lab directory and delete it after you type the lab name. Refuses running guests, symlinks and directories the launcher did not create. |
@@ -47,10 +48,15 @@ In the guest window (bash):
 sudo mount --mkdir -o ro /dev/disk/by-id/virtio-nixlab-media /media
 /media/import
 cd ~/dotfiles
-make install-plan HOST=nixos
+ls /dev/disk/by-id
+make install-plan HOST=nixos DISK=/dev/disk/by-id/virtio-nixlab-...
 sudo head -n1 /dev/disk/by-id/virtio-nixlab-keep
-make install HOST=nixos
+make install HOST=nixos DISK=/dev/disk/by-id/virtio-nixlab-... ADMIN_KEY=/media/authorized_key
 ```
+
+The offline media holds the system prebuilt for exactly this disk and this key;
+leaving `ADMIN_KEY` out needs the network-backed route below.
+
 
 `import` copies the recovery and disko closures, flake inputs and Make into the
 live system's store and unpacks the snapshot to `~/dotfiles`. Keep `/mnt` free.
@@ -59,7 +65,7 @@ neither. A dirty-tree warning in the temporary clone reflects generated hardware
 Confirm **only** the 128 GiB disk matching the launcher's serial. The small
 writable `nixlab-keep` disk and the read-only media must be listed as preserved.
 Use a disposable password. To test a retry, interrupt at the password prompt
-and run `make install-finish HOST=nixos` without unmounting anything.
+and run `make install-finish` with the same options without unmounting anything.
 
 After success, run `sudo poweroff` in the guest and `make lab-boot LAB=local`
 on the host with neither media flag. Log in as `zekus` and check in guest Bash:
@@ -76,7 +82,8 @@ sudo poweroff
 ```
 
 Expect UID 0 from sudo, the same marker, only generated hardware staged, no
-foreign-owned file and no failed units. Compare the host-side `keep.img` hash
+foreign-owned file and no failed units. Expect `disk-config.nix` and
+`recovery-admin.pub` staged too. Compare the host-side `keep.img` hash
 again after shutdown. Re-preparing replaces the snapshot and its synthetic
 identity, so use a fresh lab name for another install.
 
@@ -98,7 +105,7 @@ and prints the SSH identity to use as `HOST_KEY`. On the host:
 ```nu
 ssh-add ~/.local/state/nixos-lab/local/ssh/id_ed25519
 cd ~/.local/state/nixos-lab/local/snapshot/checkout
-make install HOST=nixos REMOTE=nixos@127.0.0.1:2222 HOST_KEY=SHA256:...
+make install HOST=nixos REMOTE=nixos@127.0.0.1:2222 HOST_KEY=SHA256:... DISK=/dev/disk/by-id/virtio-nixlab-... ADMIN_KEY=../../ssh/id_ed25519.pub
 ssh-add -d ~/.local/state/nixos-lab/local/ssh/id_ed25519
 ```
 
@@ -112,7 +119,7 @@ make lab-boot LAB=server MEDIA=1 SSH=1
 ```
 
 After loading its key, run `make install` from its checkout with
-`REMOTE=ubuntu@127.0.0.1:2222 HOST_KEY=SHA256:... ERASE=1`. Once the in-memory
+the same options, `REMOTE=ubuntu@127.0.0.1:2222` and `ERASE=1`. Once the in-memory
 installer runs, import the media as `root` over SSH (the guest has no internet),
 then repeat the command with `REMOTE=root@127.0.0.1:2222`:
 
@@ -120,7 +127,29 @@ then repeat the command with `REMOTE=root@127.0.0.1:2222`:
 ssh -p 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@127.0.0.1 "mount --mkdir -o ro /dev/disk/by-id/virtio-nixlab-media /media && /media/import"
 ```
 
-Finish with the same power-off, cold boot and console checks as the local install.
+Finish with the same power-off, cold boot and console checks as the local
+install. Boot with `SSH=1` to test the recovery login on port 2222.
+
+## Rehearse a network-backed install
+
+Skip `/media/import`: mount the media only to copy `authorized_key` into
+`~/.ssh/authorized_keys`, then unmount it. On the host, keep this running:
+
+```nu
+make lab-online LAB=local LOGIN=nixos
+```
+
+It carries a proxy into the guest's port 3128 that reaches only the package
+hosts listed in `nix/lab/online-hosts`. Point the guest's shells and Nix daemon
+at it, then install over SSH as above:
+
+```sh
+echo 'export https_proxy=http://127.0.0.1:3128' >>~/.bashrc
+sudo mkdir -p /run/systemd/system/nix-daemon.service.d
+printf '[Service]\nEnvironment=https_proxy=http://127.0.0.1:3128\n' | sudo tee /run/systemd/system/nix-daemon.service.d/proxy.conf
+sudo systemctl daemon-reload
+sudo systemctl restart nix-daemon
+```
 
 ## Restore the desktop offline
 
@@ -155,14 +184,14 @@ the family passwords as described in [Installation and Recovery](../README.md).
 
 `lab-prepare` exports the revision's tracked files without history, remote or
 Git configuration, then starts a fresh one-commit repository. Only these
-files differ from the source revision:
+files differ from the source revision. `disk-config.nix` and
+`recovery-admin.pub` are added only for the prebuild; the install supplies them
+again, as on a real machine:
 
 - `nix/hosts/nixos/hardware-configuration.nix` models QEMU for the offline
   build. The installer regenerates it. A snapshot-only `configuration.nix`
-  imports the original as `workstation.nix`, `disk-config.nix` and `lab-guest.nix`
-  so probing cannot remove storage or isolation policy.
-- `disk-config.nix` points the shared `uefi-ext4` layout at the lab disk's
-  generated serial.
+  imports the original as `workstation.nix` and adds `lab-guest.nix`, so probing
+  cannot remove isolation policy.
 - `lab-guest.nix` keeps Tailscale, the Amp runners and Rex off, including
   after an ordinary `make nixos` inside the guest. The Tailscale tray client
   still starts and has no daemon to talk to. Offline guests also skip the
@@ -186,6 +215,9 @@ The source checkout is only read.
 - `SSH=1` adds a NIC on QEMU's restricted user network and one forward from
   `127.0.0.1:2222` to guest port 22. The guest can answer on that port but
   cannot reach the host, LAN, tailnet or internet.
+- `lab-online` adds one exception, only while it runs: an HTTPS proxy on the
+  guest's loopback, tunnelled through that SSH port, which refuses every name
+  not in `nix/lab/online-hosts`, including all IP addresses.
 - QEMU runs under its seccomp sandbox and listens only on a private QMP Unix
   socket inside the lab directory. A lock held by the running QEMU process
   prevents booting a guest twice; prepare and destroy refuse a running guest.

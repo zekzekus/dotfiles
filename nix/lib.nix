@@ -119,6 +119,14 @@
       };
     };
 
+  # The host's disko storage, when disko owns it. Recovery and the full system
+  # must mount the same partitions, so both builders take it from here;
+  # hardware-configuration.nix then carries no filesystems.
+  hostStorage = hostname: let
+    diskConfig = ./hosts/${hostname}/disk-config.nix;
+  in
+    nixpkgs.lib.optional (builtins.pathExists diskConfig) diskConfig;
+
   mkHmModule = host: {
     nixpkgs.overlays = overlays;
     home-manager = {
@@ -158,7 +166,8 @@
           ./hosts/${hostname}/configuration.nix
           home-manager.nixosModules.home-manager
           (mkHmModule host)
-        ];
+        ]
+        ++ hostStorage hostname;
     };
 
   # Minimal bootable administrator system for a NixOS host: the host's own
@@ -170,10 +179,7 @@
     hostname,
     system ? "x86_64-linux",
     ...
-  }: let
-    hostDir = ./hosts/${hostname};
-    diskConfig = hostDir + "/disk-config.nix";
-  in
+  }:
     nixpkgs.lib.nixosSystem {
       inherit system;
       specialArgs = {
@@ -181,8 +187,8 @@
         common = mkCommon system // {inherit hostname;};
       };
       modules =
-        [(hostDir + "/hardware-configuration.nix") ./provision/recovery.nix]
-        ++ nixpkgs.lib.optional (builtins.pathExists diskConfig) diskConfig;
+        [./hosts/${hostname}/hardware-configuration.nix ./provision/recovery.nix]
+        ++ hostStorage hostname;
     };
 
   mkDarwinSystem = {

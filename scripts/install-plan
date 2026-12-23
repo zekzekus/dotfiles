@@ -6,7 +6,7 @@
 set -euo pipefail
 
 usage() {
-  echo "Usage: make install-plan HOST=<name>   (or: scripts/install-plan --host <name>)" >&2
+  echo "Usage: make install-plan HOST=<name> [DISK=/dev/disk/by-id/...] [ADMIN_KEY=file.pub]   (or: scripts/install-plan --host <name>)" >&2
   exit 2
 }
 
@@ -96,6 +96,38 @@ fi
 if on_target test -d /sys/firmware/efi; then boot_mode=UEFI; else boot_mode=BIOS; fi
 info "Boot mode: $boot_mode"
 
+# DISK and ADMIN_KEY describe this installation, not the reviewed checkout, so
+# apply them to a throwaway copy of its tracked files, as the installer does.
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+flake=$PWD
+if [[ -n ${INSTALL_DISK:-}${INSTALL_ADMIN_KEY:-} ]]; then
+  mkdir "$work/tree"
+  if ! git ls-files -z | tar --null -T - -cf - | tar -xf - -C "$work/tree"; then
+    error "Cannot copy the tracked files of $PWD."
+    finish
+  fi
+  [[ -z ${INSTALL_ADMIN_KEY:-} ]] || INSTALL_ADMIN_KEY=$(realpath "$INSTALL_ADMIN_KEY" 2>/dev/null || echo "$INSTALL_ADMIN_KEY")
+  export INSTALL_ADMIN_KEY
+  if ! message=$(cd "$work/tree" && bash "$OLDPWD/scripts/install-inputs" "$host" 2>&1); then
+    error "$message"
+    finish
+  fi
+  flake=path:$work/tree
+fi
+admin_key=${flake#path:}/nix/hosts/$host/recovery-admin.pub
+if [[ -f $admin_key ]]; then
+  info "Recovery SSH: only this key, as zekus: $(ssh-keygen -lf "$admin_key" | cut -d' ' -f2)"
+else
+  open "Recovery SSH: off, console only. ADMIN_KEY=file.pub allows one administrator key."
+fi
+
+list_ids() {
+  # shellcheck disable=SC2016 # expanded on the target
+  on_target sh -c 'for id in /dev/disk/by-id/*; do [ ! -e "$id" ] || echo "$id -> $(readlink -f "$id")"; done' |
+    sed -E '/-part[0-9]+ /d; s/^/        /'
+}
+
 # The storage layout comes from the same recovery output an install writes.
 apply='c: if !(c ? disko) then null else builtins.mapAttrs (_: d: {
   inherit (d) device;
@@ -107,10 +139,9 @@ apply='c: if !(c ? disko) then null else builtins.mapAttrs (_: d: {
 }) c.disko.devices.disk'
 # The stock installer does not enable flakes; enable them for this call only.
 # Nix warnings go to stderr and must never reach the JSON parser.
-eval_log=$(mktemp)
-trap 'rm -f "$eval_log"' EXIT
+eval_log=$work/eval.log
 if ! layout=$(nix --extra-experimental-features 'nix-command flakes' eval --impure --no-update-lock-file --json \
-  "$PWD#recoveryConfigurations.$host.config" --apply "$apply" 2>"$eval_log"); then
+  "$flake#recoveryConfigurations.$host.config" --apply "$apply" 2>"$eval_log"); then
   error "Cannot evaluate recoveryConfigurations.$host:"
   tail -20 "$eval_log" | sed 's/^/      /'
   finish
@@ -121,7 +152,9 @@ if ! jq -e 'type == "object" or type == "null"' <<<"$layout" >/dev/null 2>&1; th
 fi
 if [[ $layout == null || $layout == "{}" ]]; then
   error "Host '$host' declares no disko storage (nix/hosts/$host/disk-config.nix). Its existing mounts are not provisioned by this repository."
-  open "Choose a layout from nix/provision/disks and name the target disk by stable ID before installing."
+  open "Name the disk to install on: DISK=/dev/disk/by-id/... Attached disks:"
+  on_target lsblk -d -e 7 -o NAME,SIZE,MODEL,SERIAL,TRAN | sed 's/^/        /'
+  list_ids
   finish
 fi
 
@@ -140,7 +173,7 @@ while IFS=$'\x1f' read -r key device; do
   fi
   if ! on_target test -e "$device"; then
     error "Target $device is not attached (wrong or missing disk serial). Attached IDs:"
-    on_target sh -c 'ls /dev/disk/by-id 2>/dev/null || true' | sed -E '/-part[0-9]+$/d; s/^/        /'
+    list_ids
     continue
   fi
   name=$(basename "$(on_target readlink -f "$device")")

@@ -3,7 +3,7 @@
 # SOFTWARE=1 disables VirGL; INSTALLER=1 and MEDIA=1 attach the installer ISO
 # and the prepared read-only media; SSH=1 forwards 127.0.0.1:2222 to the guest;
 # UBUNTU=1 creates a running Ubuntu server to convert; REV picks the commit `lab-prepare` exports.
-.PHONY: lab-check lab-new lab-prepare lab-desktop lab-boot lab-destroy lab-removal-check
+.PHONY: lab-check lab-new lab-prepare lab-online lab-desktop lab-boot lab-destroy lab-removal-check
 
 LAB_RUN = nix run --impure $(FLAKE)\#lab --
 
@@ -18,6 +18,9 @@ lab-prepare:
 
 lab-desktop:
 	@$(LAB_RUN) desktop "$(LAB)"
+
+lab-online:
+	@$(LAB_RUN) online "$(LAB)" "$(LOGIN)"
 
 lab-boot:
 	@$(LAB_RUN) boot "$(LAB)" $(if $(filter 1,$(INSTALLER)),--installer) $(if $(filter 1,$(MEDIA)),--media) $(if $(filter 1,$(SOFTWARE)),--software) $(if $(filter 1,$(DESKTOP)),--desktop) $(if $(filter 1,$(KEY)),--key) $(if $(filter 1,$(SSH)),--ssh)

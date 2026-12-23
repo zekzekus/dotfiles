@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Write the machine-specific installation inputs into the tree in the current
+# directory, always a private copy and never the reviewed checkout:
+#   INSTALL_DISK       /dev/disk/by-id/... that disko will own (disk-config.nix)
+#   INSTALL_ADMIN_KEY  public key file allowed to log in to the recovery system
+set -euo pipefail
+
+die() { echo "install-inputs: $*" >&2; exit 1; }
+
+dir=nix/hosts/$1
+layout() {
+  cat <<NIX
+# Written by the installer (DISK=...): this machine's target disk.
+{
+  imports = [../../provision/disks/uefi-ext4.nix];
+  disko.devices.disk.main.device = "$1";
+}
+NIX
+}
+
+if [[ -n ${INSTALL_DISK:-} ]]; then
+  [[ $INSTALL_DISK =~ ^/dev/disk/by-id/[a-zA-Z0-9_][a-zA-Z0-9_.:+-]*$ && ! $INSTALL_DISK =~ -part[0-9]+$ ]] ||
+    die "DISK must be a whole disk under /dev/disk/by-id, not '$INSTALL_DISK'."
+  # Retarget a layout this script wrote, but never discard a handwritten one.
+  if [[ -e $dir/disk-config.nix ]]; then
+    current=$(sed -n 's/^  disko\.devices\.disk\.main\.device = "\(.*\)";$/\1/p' "$dir/disk-config.nix")
+    [[ $(<"$dir/disk-config.nix") == "$(layout "$current")" ]] ||
+      die "$dir/disk-config.nix is handwritten. Name the disk there instead of using DISK."
+  fi
+  layout "$INSTALL_DISK" >"$dir/disk-config.nix"
+fi
+
+if [[ -n ${INSTALL_ADMIN_KEY:-} ]]; then
+  [[ -f $INSTALL_ADMIN_KEY && -r $INSTALL_ADMIN_KEY ]] || die "ADMIN_KEY is not a readable file: $INSTALL_ADMIN_KEY"
+  key=$(<"$INSTALL_ADMIN_KEY")
+  format='^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-(ssh-ed25519|ecdsa-sha2-nistp256)@openssh\.com) ([A-Za-z0-9+/]+=*)( [^[:cntrl:]]*)?$'
+  [[ $key =~ $format ]] || die 'ADMIN_KEY must hold exactly one OpenSSH public key, without options.'
+  key="${BASH_REMATCH[1]} ${BASH_REMATCH[4]}"
+  ssh-keygen -lf - <<<"$key" >/dev/null 2>&1 || die 'ADMIN_KEY is not a valid public key.'
+  printf '%s\n' "$key" >"$dir/recovery-admin.pub"
+fi

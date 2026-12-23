@@ -136,6 +136,8 @@ class LabTest(unittest.TestCase):
         host.mkdir(parents=True)
         (src / "secrets").mkdir()
         (src / "flake.nix").write_text("{}")
+        (src / "scripts").mkdir()
+        shutil.copy(ROOT / "scripts/install-inputs", src / "scripts/install-inputs")
         for name in ("configuration.nix", "hardware-configuration.nix"):
             (host / name).write_text("# physical " + name)
         prod_key = self.base / "prod-key.txt"
@@ -158,7 +160,8 @@ class LabTest(unittest.TestCase):
         before = subprocess.run(["git", "-C", str(src), "status", "--porcelain", "--ignored"],
                                 capture_output=True, text=True).stdout
         self.stub("nix", '''case "$1" in
-          build) echo "${5#*#}" > "$4.target"; ln -sfn "$4.target" "$4" ;;
+          build) flake=${5%%#*}; cat "${flake#git+file://}"/nix/hosts/nixos/{disk-config.nix,recovery-admin.pub} > ''' + str(self.base / "built") + '''
+                 echo "${5#*#}" > "$4.target"; ln -sfn "$4.target" "$4" ;;
           copy) dir=${3#file://}; dir=${dir%%\\?*}; mkdir -p "$dir"
                 shift 3; for path in "$@"; do cat "$path" >> "$dir/paths" || exit 1; done ;;
           flake) dir=${4#file://}; mkdir -p "${dir%%\\?*}" ;;
@@ -179,11 +182,16 @@ class LabTest(unittest.TestCase):
         self.assertEqual(subprocess.run(["git", "-C", str(checkout), "remote"],
                                         capture_output=True, text=True).stdout, "")
         serial = (lab / "lab.env").read_text().split("serial=")[1].split()[0]
-        self.assertIn(f"virtio-{serial}", (checkout / "nix/hosts/nixos/disk-config.nix").read_text())
+        # Prebuilt with this lab's disk and key, which the install must then supply.
+        built = (self.base / "built").read_text()
+        self.assertIn(f"/dev/disk/by-id/virtio-{serial}", built)
+        self.assertIn(" ".join((lab / "ssh/id_ed25519.pub").read_text().split()[:2]), built)
+        self.assertFalse((checkout / "nix/hosts/nixos/disk-config.nix").exists())
+        self.assertFalse((checkout / "nix/hosts/nixos/recovery-admin.pub").exists())
         self.assertNotIn("# physical hardware-configuration.nix",
                          (checkout / "nix/hosts/nixos/hardware-configuration.nix").read_text())
         wrapper = (checkout / "nix/hosts/nixos/configuration.nix").read_text()
-        for name in ("workstation.nix", "disk-config.nix", "lab-guest.nix"):
+        for name in ("workstation.nix", "lab-guest.nix"):
             self.assertIn(f"./{name}", wrapper)
         self.assertEqual((checkout / "nix/hosts/nixos/workstation.nix").read_text(),
                          "# physical configuration.nix")

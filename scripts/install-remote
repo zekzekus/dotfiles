@@ -16,20 +16,26 @@ fingerprint_format='^SHA256:[A-Za-z0-9+/]{43}$'
 [[ ${INSTALL_HOST_KEY:-} =~ $fingerprint_format ]] ||
   die 'Set HOST_KEY=SHA256:... as shown on the machine itself: ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub'
 [[ ${INSTALL_ERASE:-} =~ ^1?$ ]] || die 'ERASE accepts only 1.'
-[[ -f nix/hosts/$host/disk-config.nix ]] || die "No disko storage declared for $host."
+[[ $action == install-plan || -n ${INSTALL_DISK:-} || -f nix/hosts/$host/disk-config.nix ]] ||
+  die "No disko storage declared for $host. Name its disk with DISK=/dev/disk/by-id/..."
+[[ $action == install-plan || -n ${INSTALL_ADMIN_KEY:-} || -f nix/hosts/$host/recovery-admin.pub ]] ||
+  echo 'No ADMIN_KEY: after the reboot this machine is reachable only from its own console.'
+[[ -z ${INSTALL_ADMIN_KEY:-} || -r $INSTALL_ADMIN_KEY ]] || die "ADMIN_KEY is not a readable file: $INSTALL_ADMIN_KEY"
 
 # Tools come from this checkout's flake.lock, not from the controller.
 nix=(nix --extra-experimental-features 'nix-command flakes')
 if [[ -z ${INSTALL_TOOLS:-} ]]; then
-  INSTALL_TOOLS=1 exec "${nix[@]}" shell --inputs-from . nixpkgs#bash nixpkgs#jq nixpkgs#nixos-anywhere \
+  INSTALL_TOOLS=1 exec "${nix[@]}" shell --inputs-from . nixpkgs#bash nixpkgs#jq nixpkgs#coreutils nixpkgs#nixos-anywhere \
     --command bash "$0" "$@"
 fi
 shopt -s inherit_errexit
 
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
-ssh-keyscan -T 10 -p "$port" "$address" >"$work/scan" 2>/dev/null || true
-[[ -s $work/scan ]] || die "No SSH server answered at $address port $port."
+# One key type, one connection: OpenSSH blocks a client that opens several without
+# logging in, which would make a second command fail here.
+ssh-keyscan -T 10 -t ed25519 -p "$port" "$address" >"$work/scan" 2>/dev/null || true
+[[ -s $work/scan ]] || die "No ED25519 SSH identity from $address port $port. Check that its SSH server runs, then retry in a minute."
 while read -r name type key; do
   [[ $name != "#" ]] || continue
   read -r _ fingerprint _ < <(ssh-keygen -lf - <<<"$type $key")
@@ -48,7 +54,7 @@ stop='Host key verification failed'
 [[ $user == root ]] || stop+='|^root@[^ ]+: Permission denied'
 cat >"$work/bin/ssh" <<EOF
 #!$BASH
-pinned=("$(command -v ssh)" -o HostKeyAlias=install-target -o StrictHostKeyChecking=yes
+pinned=("$(command -v ssh)" -o BatchMode=yes -o HostKeyAlias=install-target -o StrictHostKeyChecking=yes
   -o "UserKnownHostsFile=$work/known_hosts" -o GlobalKnownHostsFile=/dev/null
   -o KnownHostsCommand=none -o VerifyHostKeyDNS=no -o UpdateHostKeys=no
   -o ControlMaster=no -o ControlPath=none -o ForwardAgent=no -o AddKeysToAgent=no)
@@ -90,8 +96,8 @@ if [[ -z $installer ]]; then
 
 $address now leaves its running system and restarts into an installer held in
 memory. Every service on it stops. Its disks keep their contents, so a reboot
-returns to the current system. The recovery system that a later step installs
-has no SSH server: continue only if you can reach this machine's console.
+returns to the current system. Have this machine's console at hand in case it
+does not come back on the network.
 EOF
   read -r -p "Type $address to continue: " answer
   [[ $answer == "$address" ]] || die 'Confirmation did not match. Nothing was changed.'
@@ -110,5 +116,10 @@ fi
 
 git bundle create -q - HEAD | "${ssh[@]}" "$user@$address" 'cat >dotfiles-source.bundle'
 "${ssh[@]}" -n "$user@$address" 'rm -rf dotfiles-source && git clone -q dotfiles-source.bundle dotfiles-source'
-"${ssh[@]}" -t "$user@$address" "cd dotfiles-source && INSTALL_ERASE=${INSTALL_ERASE:-} bash scripts/install $action $host"
-echo "$address was not rebooted. The recovery system it boots next has no SSH server; use its console."
+options=(INSTALL_ERASE="${INSTALL_ERASE:-}" INSTALL_DISK="${INSTALL_DISK:-}")
+if [[ -n ${INSTALL_ADMIN_KEY:-} ]]; then
+  "${ssh[@]}" "$user@$address" 'cat >dotfiles-source.pub' <"$INSTALL_ADMIN_KEY"
+  options+=(INSTALL_ADMIN_KEY=../dotfiles-source.pub)
+fi
+"${ssh[@]}" -t "$user@$address" "cd dotfiles-source && env $(printf '%q ' "${options[@]}") bash scripts/install $action $host"
+echo "$address was not rebooted. Its address may change when it boots the recovery system."

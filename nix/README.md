@@ -20,15 +20,28 @@ existing host identity and restore its backups instead.
 
 ### Local recovery install (disposable guests only)
 
-**Do not use this on physical hardware.** The physical `nixos` host keeps its
-UUID mounts and has no `disk-config.nix`. Follow the normal sequence below
-for existing machines. The recovery route requires a clean reviewed Git
-checkout, the UEFI NixOS live installer, and a host with the shared
-`uefi-ext4` layout and an explicit `/dev/disk/by-id/…` disk. Keep `/mnt` free.
+**Do not use this on physical hardware before a separate review.** Follow the
+normal sequence below for existing machines. The recovery route requires a
+clean reviewed Git checkout and the UEFI NixOS live installer. Keep `/mnt` free.
+
+The committed `nixos` host keeps its UUID mounts and has no `disk-config.nix`.
+A new or replacement machine names its own disk with
+`DISK=/dev/disk/by-id/...`, which the installer writes to `disk-config.nix` in
+the **new machine's checkout only**, with the shared `uefi-ext4` layout.
+Recovery and the full desktop both mount from that file. Without `DISK`,
+`install-plan` lists the attached disks and stops; it never picks one. Do not
+commit that file or the new `hardware-configuration.nix` to the shared branch
+while the old machine still uses the same host name.
+
+By default recovery is reachable only from the machine's own console. Add
+`ADMIN_KEY=/path/to/key.pub` to also allow SSH as `zekus` with that one key,
+with no root, password or keyboard-interactive login. Only the recovery system
+reads it; the desktop returns to its own Tailscale-only SSH policy. The
+installer prints the new SSH fingerprint to check on first contact.
 
 1. `make install-plan HOST=nixos` is read-only. Check the boot mode, serial,
    capacity, partitions and preserved disks against the intended machine.
-2. `make install HOST=nixos` probes hardware without filesystems in a private
+2. `make install HOST=nixos DISK=/dev/disk/by-id/...` probes hardware without filesystems in a private
    clone and builds `recoveryConfigurations.nixos` and disko before prompting.
    **Typing the full by-id path authorizes formatting.** Only use a known
    blank disk (at least 16 GiB). Signature checks cannot detect arbitrary data.
@@ -38,16 +51,23 @@ checkout, the UEFI NixOS live installer, and a host with the shared
    swap and ext4 root, then runs `nixos-install` without a root password.
 3. Set a disposable password for `zekus` at the console. If interrupted during
    checkout or password setup, leave both partitions mounted and run
-   `make install-finish HOST=nixos` from the same source. It checks the mounts,
+   `make install-finish` with the same options from the same source. It checks the mounts,
    revision, generated tree and installed system before resuming. It never
    formats or reinstalls. For earlier failures stop and inspect the disk.
 4. Power off, detach the media and boot from disk. Verify login, `sudo` and
    `~/devel/tools/dotfiles` (reviewed HEAD with generated hardware staged).
    This recovery generation has no desktop, Home Manager or personal services.
 5. From that checkout as `zekus`, run `make bootstrap HOST=nixos AGE_KEY=/path/to/keys.txt`
-   with an independent, **disposable** age backup. The command checks the booted
-   generation and installed tree, matches the key to `&nixos` in `.sops.yaml`,
-   tests decryption and runs `make doctor`. It never replaces an existing key.
+   with an independent age backup, **disposable** in a rehearsal. `AGE_KEY=1password`
+   instead signs in to the 1Password CLI (sign-in address, email, Secret Key,
+   password and second factor) and reads the document `sops-age-nixos`. Afterwards
+   run `op account forget --all` to drop the remembered account. The command
+   checks the booted generation and installed tree, matches the key to `&nixos`
+   in `.sops.yaml`, tests every secret this host uses, checks that the desktop
+   mounts the same disk as recovery and runs `make doctor`. It never replaces an
+   existing key.
+   If Nix asks about this flake's Hyprland and nix-community caches, allow them;
+   without them it compiles Hyprland from source.
    Review the results before confirming the normal `make nixos` switch, which
    includes Home Manager. No separate home activation is needed.
 6. To resume after restoring the key, run `make bootstrap HOST=nixos` from
@@ -64,30 +84,42 @@ Never use a real vault or personal key in a rehearsal.
 #### Install over SSH
 
 Add `REMOTE=user@address[:port]` and `HOST_KEY=SHA256:...` to `install-plan`,
-`install` or `install-finish` to run steps 1-3 from another computer. Read the
+`install` or `install-finish` to run steps 1-3 from another computer. Everything
+is built or downloaded on the target, so the other computer can be a Mac and the
+old desktop can be gone. Read the
 fingerprint on the machine itself, or from its provider's console, with
 `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`. Any other identity stops the
 command. The login needs an SSH key in your agent and root or passwordless sudo.
 
 ```nu
-make install-plan HOST=nixos REMOTE=root@192.0.2.10 HOST_KEY=SHA256:... ERASE=1
-make install HOST=nixos REMOTE=root@192.0.2.10 HOST_KEY=SHA256:... ERASE=1
+make install-plan HOST=nixos REMOTE=nixos@192.0.2.10 HOST_KEY=SHA256:...
+make install HOST=nixos REMOTE=nixos@192.0.2.10 HOST_KEY=SHA256:... DISK=/dev/disk/by-id/...
 ```
 
-- On a NixOS live installer, `make install` asks for the disk ID and password in
+- On a NixOS live installer, first run `passwd` on its console and
+  `ssh-copy-id nixos@...` from the other computer. `make install` asks for the disk ID and password in
   your terminal, exactly as it does locally.
 - On any other x86_64 Linux booted in UEFI mode, such as a cloud server or a live
   USB, the first `make install` only restarts the machine into an installer held
   in memory (nixos-anywhere's kexec phase). It keeps the machine's SSH identity
-  and formats nothing. Run it again with `REMOTE=root@...` to install. If the
+  and formats nothing. Add `ERASE=1`, since its disk is in use. Run it again with `REMOTE=root@...` to install. If the
   machine comes back as the old system, repeat the first command. Secure Boot
   can block kexec, and the machine needs enough memory for the installer and
   the recovery system; the rehearsal used 12 GiB.
-- Nothing reboots automatically after installation. The recovery system has
-  **no SSH server**, so have console access before you start.
+- Nothing reboots automatically after installation. Without `ADMIN_KEY` you need
+  the machine's console from then on.
+- With `ADMIN_KEY`, the desktop switch closes SSH to new connections. Keep the
+  bootstrap session open and enroll Tailscale from it, or use the console.
 
-The installer image is x86_64 Linux. A Mac needs a Linux builder to build it;
-running these commands from a Mac is untested.
+Only that conversion needs an image built for x86_64 Linux, so a Mac needs a
+Linux builder for it. The live installer route does not. Running these commands
+from a Mac is untested.
+
+Cloud servers are not supported yet. A future AWS conversion needs an x86_64
+instance type booted in UEFI mode, a root volume whose stable ID is known (EBS
+volumes appear as `nvme-Amazon_Elastic_Block_Store_vol...`) and a way back in
+after the reboot: `ADMIN_KEY` plus a security group allowing SSH, or the serial
+console. `HOST=nixos` is a desktop, so a server also needs its own host first.
 
 ## 1. Choose the target and prepare the OS
 

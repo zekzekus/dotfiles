@@ -46,7 +46,9 @@ $env.SOPS_AGE_KEY_FILE = ($env.HOME | path join ".config/sops/age/keys.txt")
 
 ### Reinstall an existing host
 
-Restore that host's backed-up `keys.txt` to `~/.config/sops/age/keys.txt`. Each
+`make bootstrap` in a fresh recovery system does this for you from a file or from
+1Password; see [Installation](../README.md). By hand, restore that host's
+backed-up `keys.txt` to `~/.config/sops/age/keys.txt`. Each
 host's file is a 1Password Document titled `sops-age-<host>` (`sops-age-nixos`,
 `sops-age-mac-machine`); download it from the 1Password web or app on a trusted
 device. Create the parent directory if absent;

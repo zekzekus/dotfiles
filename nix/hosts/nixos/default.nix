@@ -24,7 +24,7 @@ in {
     enable = true;
     tailscale = {
       enable = true;
-      hostname = "nixos-rex";
+      hostname = "${common.hostname}-rex";
       allowTailnetMembers = false;
     };
   };

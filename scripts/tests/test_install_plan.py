@@ -22,7 +22,7 @@ class InstallPlanTest(unittest.TestCase):
         (self.repo / "flake.nix").write_text("{}")
         shutil.copy(ROOT / "Makefile", self.repo / "Makefile")
         (self.repo / "scripts").mkdir()
-        for name in ("install-plan", "install", "install-remote"):
+        for name in ("install-plan", "install", "install-remote", "install-inputs"):
             shutil.copy(ROOT / "scripts" / name, self.repo / "scripts" / name)
         self.bin = self.base / "bin"
         self.bin.mkdir()
@@ -163,6 +163,51 @@ class InstallPlanTest(unittest.TestCase):
         self.assertEqual(next(o for o in options if o.startswith("StrictHostKeyChecking")),
                          "StrictHostKeyChecking=yes")
         self.assertFalse(self.evaluated.exists())
+
+    def inputs(self, code=0, **env):
+        result = subprocess.run(["bash", "scripts/install-inputs", "fixture"], cwd=self.repo,
+                                env=dict(self.env, **env), text=True, capture_output=True)
+        self.assertEqual(result.returncode, code, result.stderr)
+        return result.stderr
+
+    def test_disk_names_a_whole_stable_disk_and_keeps_handwritten_layouts(self):
+        config = self.repo / "nix/hosts/fixture/disk-config.nix"
+        for disk in ("/dev/sda", "/dev/disk/by-id/ata-A-part1", "/dev/disk/by-id/../sda", '/dev/disk/by-id/a";x="'):
+            self.assertIn("whole disk under /dev/disk/by-id", self.inputs(1, INSTALL_DISK=disk))
+        self.assertFalse(config.exists())
+        self.inputs(INSTALL_DISK="/dev/disk/by-id/ata-OLD")
+        self.inputs(INSTALL_DISK="/dev/disk/by-id/nvme-NEW")
+        self.assertIn('"/dev/disk/by-id/nvme-NEW"', config.read_text())
+        self.assertNotIn("OLD", config.read_text())
+        config.write_text(config.read_text() + "# mirrored data disk\n")
+        before = config.read_text()
+        self.assertIn("handwritten", self.inputs(1, INSTALL_DISK="/dev/disk/by-id/ata-OTHER"))
+        self.assertEqual(config.read_text(), before)
+
+    def test_admin_key_is_one_plain_public_key(self):
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "me@mac",
+                        "-f", str(self.base / "key")], check=True)
+        public = (self.base / "key.pub").read_text()
+        target = self.repo / "nix/hosts/fixture/recovery-admin.pub"
+        bad = self.base / "bad"
+        for text in ((self.base / "key").read_text(), public + public, "command=\"id\" " + public,
+                     "ssh-ed25519 AAAA\n", ""):
+            bad.write_text(text)
+            self.assertIn("ADMIN_KEY", self.inputs(1, INSTALL_ADMIN_KEY=str(bad)))
+        self.assertFalse(target.exists())
+        self.inputs(INSTALL_ADMIN_KEY=str(self.base / "key.pub"))
+        self.assertEqual(target.read_text().split(), public.split()[:2])
+
+    def test_plan_applies_inputs_to_a_copy(self):
+        subprocess.run(["git", "init", "-q"], cwd=self.repo, check=True)
+        subprocess.run(["git", "add", "-A"], cwd=self.repo, check=True)
+        self.stub("nix", f'for a in "$@"; do case $a in path:*) d=${{a#path:}}; '
+                         f'cat "${{d%%#*}}/nix/hosts/fixture/disk-config.nix" > {self.evaluated};; esac; done; echo null')
+        out = self.plan("make", "-s", "install-plan", "HOST=fixture", "DISK=/dev/disk/by-id/ata-NEW")
+        self.assertIn("ata-NEW", self.evaluated.read_text())
+        self.assertIn("console only", out)
+        self.assertFalse((self.repo / "nix/hosts/fixture/disk-config.nix").exists())
+        self.assertIn("whole disk", self.plan("make", "-s", "install-plan", "HOST=fixture", "DISK=/dev/sda"))
 
     def test_unparseable_evaluation_is_refused(self):
         self.stub("nix", "echo 'warning: not json'")

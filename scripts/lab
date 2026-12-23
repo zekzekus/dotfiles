@@ -10,6 +10,7 @@ CPUS=4
 MEMORY_GIB=12
 DISK_GIB=128
 SSH_PORT=2222
+PROXY_PORT=2280
 STATE_ROOT="${XDG_STATE_HOME:-$HOME/.local/state}/nixos-lab"
 
 usage() {
@@ -19,6 +20,7 @@ Usage: lab check
        lab boot NAME [--installer] [--media] [--desktop] [--key] [--ssh] [--software]
        lab prepare NAME [REV]
        lab desktop NAME
+       lab online NAME USER
        lab removal-check [REV]
        lab destroy NAME
 
@@ -33,6 +35,9 @@ hyphens. Guests never receive paths, block devices or SSH destinations.
   --software   plain virtio-vga without VirGL (rendering diagnostics)
 prepare exports REV (default HEAD) of the checkout in the current directory
 into an isolated guest snapshot, builds it and writes the media disk.
+online gives a guest started with --ssh a filtered web proxy on its port 3128,
+through an SSH login as USER, until interrupted. Only the package hosts in
+nix/lab/online-hosts are reachable; the guest still has no route of its own.
 removal-check proves REV's production outputs are unchanged without the lab.
 EOF
   exit 2
@@ -294,10 +299,6 @@ cmd_prepare() {
   [[ -f $host_dir/hardware-configuration.nix ]] || die "revision lacks nix/hosts/nixos"
   mv "$host_dir/configuration.nix" "$host_dir/workstation.nix"
   install -m 0644 "$LAB_GUEST_TEMPLATES"/*.nix "$host_dir/"
-  printf '%s\n' "# DISPOSABLE LAB GUEST: the lab disk, addressed by its generated serial." \
-    '{' '  imports = [../../provision/disks/uefi-ext4.nix];' \
-    "  disko.devices.disk.main.device = \"/dev/disk/by-id/virtio-$(field "$dir" serial)\";" '}' \
-    >"$host_dir/disk-config.nix"
 
   # A fresh lab-only identity, kept beside the snapshot and never inside it.
   identity=$dir/identity
@@ -328,6 +329,11 @@ cmd_prepare() {
     git init -q -b main
     git add -A
     git -c user.name="Recovery lab" -c user.email=lab@invalid commit -q -m "Lab snapshot of $commit"
+    # The guest supplies its disk and admin key at install time, like any new
+    # machine. Add both here only for the prebuild, then drop them again.
+    INSTALL_DISK=/dev/disk/by-id/virtio-$(field "$dir" serial) INSTALL_ADMIN_KEY=$dir/ssh/id_ed25519.pub \
+      bash scripts/install-inputs nixos
+    git add -A
   )
   printf 'source=%s\nsnapshot=%s\nrecipient=%s\nprepared=%s\n' "$commit" \
     "$(git -C "$checkout" rev-parse HEAD)" "$recipient" "$(date -u +%FT%TZ)" >"$snap/snapshot.env"
@@ -340,6 +346,7 @@ cmd_prepare() {
   done
   nix build --impure --out-link "$snap/gcroots/desktop" "$flake#nixosConfigurations.nixos.config.system.build.toplevel"
   recovery=$(readlink "$snap/gcroots/toplevel")
+  GIT_CONFIG_GLOBAL=/dev/null git -C "$checkout" reset -q --hard
 
   echo "Writing read-only media: recovery closure, flake inputs, checkout and tools"
   stage=$snap/media
@@ -349,7 +356,7 @@ cmd_prepare() {
   nix flake archive --to "file://$stage/cache?compression=zstd" "$flake"
   tar -C "$snap" -cf "$stage/dotfiles.tar" checkout
   printf '%s\n' "$recovery" >"$stage/recovery"
-  [[ ! -f $dir/ssh/id_ed25519.pub ]] || install -m 0444 "$dir/ssh/id_ed25519.pub" "$stage/authorized_key"
+  install -m 0444 "$dir/ssh/id_ed25519.pub" "$stage/authorized_key"
   cat >"$stage/import" <<EOF
 #!/bin/sh
 # Lab transport only: import the prepared closure, inputs and checkout from
@@ -408,6 +415,26 @@ cmd_desktop() {
   rm -rf --one-file-system -- "$stage"
   write_image "$dir/identity" "$dir/key.img" nixlab-key
   echo "Desktop and separate key media ready for '$1'."
+}
+
+# QEMU gives the guest no way out, so carry one filtered proxy in over SSH. The
+# proxy denies every name not listed, so host, LAN and tailnet stay unreachable.
+cmd_online() {
+  local dir user=$2
+  dir=$(existing_lab "$1")
+  is_running "$dir" || die "lab '$1' is not running"
+  [[ $user =~ ^[a-z]+$ ]] || die "USER is the guest login, such as nixos, root or zekus"
+  sed '/^#/d; /^$/d; s/\./\\./g; s/.*/^&$/' "$LAB_ONLINE_HOSTS" >"$dir/proxy.filter"
+  printf '%s\n' "Port $PROXY_PORT" 'Listen 127.0.0.1' 'Allow 127.0.0.1' 'Timeout 600' 'MaxClients 200' \
+    "LogFile \"$dir/proxy.log\"" 'LogLevel Connect' "Filter \"$dir/proxy.filter\"" \
+    'FilterType ere' 'FilterDefaultDeny Yes' 'ConnectPort 443' >"$dir/proxy.conf"
+  tinyproxy -d -c "$dir/proxy.conf" &
+  # shellcheck disable=SC2064 # the PID is known now
+  trap "kill $!" EXIT
+  echo "Guest port 3128 reaches the hosts in nix/lab/online-hosts. Log: $dir/proxy.log. Stop with Ctrl-C."
+  ssh -N -p "$SSH_PORT" -i "$dir/ssh/id_ed25519" -F none -o BatchMode=yes -o IdentitiesOnly=yes -o IdentityAgent=none \
+    -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ExitOnForwardFailure=yes \
+    -R "127.0.0.1:3128:127.0.0.1:$PROXY_PORT" "$user@127.0.0.1"
 }
 
 # Remove one exact wiring line or fragment; anything but one match means the
@@ -491,6 +518,7 @@ cmd_removal_check() {
   bash -n "$bare/scripts/install-plan"
   bash -n "$bare/scripts/install"
   bash -n "$bare/scripts/install-remote"
+  bash -n "$bare/scripts/install-inputs"
   bash -n "$bare/scripts/bootstrap"
   bash -n "$bare/scripts/restore-age"
   test -f "$bare/nix/provision/install-target.nix"
@@ -546,6 +574,10 @@ new | boot)
 desktop)
   [[ $# -eq 1 ]] || usage
   cmd_desktop "$1"
+  ;;
+online)
+  [[ $# -eq 2 ]] || usage
+  cmd_online "$1" "$2"
   ;;
 prepare)
   [[ $# -ge 1 && $# -le 2 ]] || usage

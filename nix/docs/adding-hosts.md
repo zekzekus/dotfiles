@@ -40,6 +40,11 @@ Replace the copied hardware fixture with the **new machine's** generated file:
 cp /etc/nixos/hardware-configuration.nix nix/hosts/new-desktop/hardware-configuration.nix
 ```
 
+For a machine installed with `make install`, skip that copy: keep the fixture and
+give the installer `DISK=/dev/disk/by-id/...`; it generates the hardware file on
+the new machine. The host's `&new-desktop` recipient needs access only to the
+encrypted files its configuration uses.
+
 Edit `configuration.nix`: change `networking.hostName`, use the installer's
 original `system.stateVersion`, and retain its working boot loader and additional
 storage/encryption/driver settings. The sample uses UEFI with systemd-boot;

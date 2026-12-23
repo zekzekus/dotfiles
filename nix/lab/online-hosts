@@ -1,0 +1,16 @@
+# Hosts a guest may reach through `lab online`: binary caches, flake inputs and
+# source downloads. Public names only; everything else is refused.
+cache.nixos.org
+nix-community.cachix.org
+hyprland.cachix.org
+install.determinate.systems
+flakehub.com
+api.flakehub.com
+github.com
+api.github.com
+codeload.github.com
+raw.githubusercontent.com
+objects.githubusercontent.com
+release-assets.githubusercontent.com
+pkgs.superlogical.com
+cache.agilebits.com

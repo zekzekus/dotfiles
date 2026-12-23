@@ -11,11 +11,15 @@ action=${1:-} host=${2:-}
 [[ -z ${INSTALL_REMOTE:-} ]] || die 'Use make install for a remote machine.'
 [[ $host =~ ^[a-z][a-z0-9-]{0,62}$ ]] || die 'Select an explicit HOST=<name>.'
 [[ ${INSTALL_ERASE:-} =~ ^1?$ ]] || die 'ERASE accepts only 1.'
-[[ -f nix/hosts/$host/disk-config.nix ]] || die "No disko storage declared for $host."
+[[ -f nix/hosts/$host/configuration.nix ]] || die "No host $host in this checkout."
+[[ -n ${INSTALL_DISK:-} || -f nix/hosts/$host/disk-config.nix ]] || die "No disko storage declared for $host. Name its disk with DISK=/dev/disk/by-id/..."
+if [[ -n ${INSTALL_ADMIN_KEY:-} ]]; then
+  INSTALL_ADMIN_KEY=$(realpath -e "$INSTALL_ADMIN_KEY") || die 'ADMIN_KEY is not a readable file.'
+fi
 [[ -e /etc/NIXOS && -d /sys/firmware/efi && $(findmnt -nro FSTYPE -M /) == tmpfs ]] || die 'Boot the NixOS live installer in UEFI mode.'
 grep -Eq '^VARIANT_ID="?installer"?$' /etc/os-release || die 'Boot the NixOS live installer in UEFI mode.'
 [[ -t 0 && -t 1 ]] || die 'Use an interactive console.'
-for tool in git nix jq lsblk wipefs nixos-generate-config nixos-install nixos-enter sudo; do
+for tool in git nix jq lsblk wipefs nixos-generate-config nixos-install nixos-enter ssh-keygen sudo; do
   command -v "$tool" >/dev/null || die "Missing tool: $tool"
 done
 
@@ -33,12 +37,13 @@ git remote remove origin
 hardware=nix/hosts/$host/hardware-configuration.nix
 sudo nixos-generate-config --no-filesystems --show-hardware-config | tee "$work/hardware.nix"
 mv -T "$work/hardware.nix" "$hardware"
-git add -- "$hardware"
+bash scripts/install-inputs "$host"
+git add -- "nix/hosts/$host"
 tree=$(git write-tree)
-echo "Recovery for $host from $revision plus generated hardware:"
+echo "Recovery for $host from $revision plus generated machine files:"
 git --no-pager diff --cached --stat
 if [[ $action == install ]]; then
-  bash scripts/install-plan --host "$host"
+  env -u INSTALL_DISK -u INSTALL_ADMIN_KEY bash scripts/install-plan --host "$host"
 fi
 nix=(nix --extra-experimental-features 'nix-command flakes')
 config="$PWD#recoveryConfigurations.$host.config"
@@ -117,7 +122,7 @@ fi
 check_mounts
 [[ $(sudo cat /mnt/var/lib/recovery-install) == "$revision $tree $system" &&
    $(sudo readlink -e /mnt/nix/var/nix/profiles/system) == "$system" ]] || die 'Mounted installation does not match this checkout and recovery generation.'
-echo "Resume this step with make install-finish HOST=$host while the target is mounted."
+echo "Resume this step with make install-finish and the same options while the target is mounted."
 home=/mnt/home/zekus
 dest=$home/devel/tools/dotfiles
 owner=$(sudo stat -c '%u:%g' "$home")
@@ -132,7 +137,22 @@ fi
 checkout=(sudo -u '#1000' git -C "$dest")
 [[ $("${checkout[@]}" rev-parse HEAD) == "$revision" && $("${checkout[@]}" write-tree) == "$tree" ]] || die 'Refusing to replace a different checkout.'
 "${checkout[@]}" diff --quiet || die 'Checkout has local changes.'
+# Create the SSH identity now, so its fingerprint is known before first contact.
+ssh_identity=
+if [[ -f nix/hosts/$host/recovery-admin.pub ]]; then
+  host_key=/mnt/etc/ssh/ssh_host_ed25519_key
+  if ! sudo test -e "$host_key"; then
+    sudo install -d -m 0755 /mnt/etc/ssh
+    sudo ssh-keygen -q -t ed25519 -N '' -C "$host" -f "$host_key"
+  fi
+  ssh_identity=$(sudo ssh-keygen -lf "$host_key.pub" | cut -d' ' -f2)
+fi
 echo 'Set the local password for zekus:'
 sudo nixos-enter --root /mnt -- /nix/var/nix/profiles/system/sw/bin/passwd zekus
 sudo nixos-enter --root /mnt -- /nix/var/nix/profiles/system/sw/bin/passwd -S zekus | grep '^zekus P '
 echo 'Recovery is ready. Power off and remove installation media before booting.'
+if [[ -n $ssh_identity ]]; then
+  echo "After booting it, log in as zekus with the ADMIN_KEY key. New SSH identity (ED25519): $ssh_identity"
+else
+  echo 'It has no SSH server. Use its console.'
+fi

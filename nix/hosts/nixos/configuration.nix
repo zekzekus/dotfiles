@@ -55,7 +55,7 @@ in {
   };
 
   networking = {
-    hostName = "nixos";
+    hostName = common.hostname;
     networkmanager = {
       enable = true;
       plugins = with pkgs; [

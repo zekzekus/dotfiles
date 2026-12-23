@@ -20,6 +20,17 @@ class BootstrapTest(unittest.TestCase):
         self.source = self.home / "backup key"
         self.other = self.home / "other"
         self.bash = shutil.which("bash")
+        self.bin = self.home / "bin"
+        self.bin.mkdir()
+        self.env["PATH"] = f"{self.bin}:{self.env['PATH']}"
+        self.uses("ssh-config", "aws.yaml", "amp-runner-personal.env", "amp-runner-work.env")
+
+    def stub(self, name, body):
+        (self.bin / name).write_text(f"#!{self.bash}\n{body}\n")
+        (self.bin / name).chmod(0o755)
+
+    def uses(self, *names):
+        self.stub("nix", "printf '%s' '" + "\n".join(names) + "'")
 
     def command(self, *args, **kwargs):
         return subprocess.run(args, cwd=self.home, env=self.env, capture_output=True,
@@ -66,6 +77,37 @@ class BootstrapTest(unittest.TestCase):
         (self.home / "secrets/aws.yaml").write_text("invalid")
         self.assertIn("Cannot decrypt secrets/aws.yaml", self.restore(self.source))
         self.assertEqual(list(self.target.parent.iterdir()), [])
+
+    def test_only_secrets_the_host_uses_must_decrypt(self):
+        self.fixtures()
+        (self.home / "secrets/amp-runner-work.env").write_text("not granted to this host")
+        self.assertIn("Cannot decrypt secrets/amp-runner-work.env", self.restore(self.source))
+        self.uses("ssh-config", "aws.yaml")
+        self.restore(self.source, code=0)
+
+    def test_failed_evaluation_installs_nothing(self):
+        self.fixtures()
+        self.stub("nix", "exit 1")
+        self.assertIn("Cannot evaluate", self.restore(self.source))
+        self.assertEqual(list(self.target.parent.iterdir()), [])
+
+    def test_restore_from_1password_document(self):
+        self.fixtures()
+        op = '''case "$*" in
+          whoami) [[ -n ${OP_SESSION_test:-} ]] ;;
+          "account list") ;;
+          "account add --signin") echo "export OP_SESSION_test=1" ;;
+          "document get sops-age-fixture") [[ -n ${OP_SESSION_test:-} ]] && cat "%s" ;;
+          *) exit 9 ;;
+        esac'''
+        self.stub("op", "exit 1")
+        self.assertIn("sign-in failed", self.restore("1password"))
+        self.stub("op", op % self.other)
+        self.assertIn("does not match", self.restore("1password"))
+        self.assertEqual(list(self.target.parent.iterdir()), [])
+        self.stub("op", op % self.source)
+        self.restore("1password", code=0)
+        self.assertEqual(self.target.read_bytes(), self.source.read_bytes())
 
     def test_resume_without_media_reuses_verified_key(self):
         self.fixtures()
