@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Restore the workstation identity without replacing an existing key, even on retry.
+set -euo pipefail
+umask 077
+die() { echo "restore-age: $*" >&2; exit 1; }
+host=$1 source=${2:-}
+key=$HOME/.config/sops/age/keys.txt
+[[ $(realpath -m "$key") == "$key" && ! -L $key ]] || die 'Refusing a symlink in the age key path.'
+if [[ -e $key ]]; then
+  [[ -f $key && -O $key && $(stat -c %a "$key") =~ ^[46]00$ ]] || die 'Existing key must be a private, user-owned file.'
+  candidate=$key
+else
+  [[ -f $source && -r $source ]] || die 'Supply AGE_KEY=/path/to/keys.txt from an independent backup.'
+  mkdir -p "${key%/*}"
+  candidate=$(mktemp "${key%/*}/.restore.XXXXXXXX")
+  trap 'rm -f -- "$candidate"' EXIT
+  cat -- "$source" >"$candidate"
+fi
+
+# Both machines may decrypt the same ciphertext. Require the named recipient too.
+expected=$(awk -v name="&$host" '$1 == "-" && $2 == name {print $3}' .sops.yaml)
+actual=$(age-keygen -y "$candidate" 2>/dev/null) || die 'Invalid age identity.'
+[[ $actual == age1* && $actual != *$'\n'* && $actual == "$expected" ]] || die "Identity does not match &$host in .sops.yaml."
+for file in secrets/ssh-config secrets/aws.yaml secrets/amp-runner-{personal,work}.env; do
+  env -i PATH="$PATH" SOPS_AGE_KEY_FILE="$candidate" sops decrypt "$file" >/dev/null 2>&1 ||
+    die "Cannot decrypt $file with this identity."
+done
+if [[ $candidate != "$key" ]]; then
+  ln -T -- "$candidate" "$key" || die 'Cannot install key without replacing an existing path.'
+fi
+echo "Verified $host identity and workstation ciphertext."

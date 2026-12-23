@@ -6,8 +6,8 @@ Disposable QEMU/KVM guests for rehearsing installation and recovery on the
 Linux desktop without touching its disks, credentials or network identity.
 The lab boots the pinned NixOS installer on a blank disk, carries an isolated
 copy of the repository to it on read-only media and runs the real commands
-there. The offline rehearsal ends at an independent recovery console. Do not
-restore personal credentials or switch to the desktop.
+there. Stop at the independent recovery console or continue to the desktop
+using only the guest's disposable identity. Never restore personal credentials.
 
 The lab is removable test infrastructure. It owns `nix/lab/`, `scripts/lab`,
 its tests and this page. Production builders, hosts, modules and provisioning
@@ -24,7 +24,8 @@ path, block device or SSH destination.
 | `make lab-check` | Read-only preflight: KVM access, CPU, RAM, disk headroom, display, OpenGL and whether the installer ISO still needs downloading or building. |
 | `make lab-new LAB=local` | Create the lab with a blank 128 GiB sparse disk and fresh UEFI variables, then open a QEMU window on the installer. |
 | `make lab-prepare LAB=local` | With the guest off: export a revision into an isolated guest snapshot, build its recovery and desktop systems on this host and write the lab's read-only media disk. `REV=<commit>` picks the revision; the default is Git `HEAD`, the parent of a jj working copy. |
-| `make lab-boot LAB=local` | Boot the lab's disk. `INSTALLER=1` attaches the installer ISO and boots it first; `MEDIA=1` attaches the prepared media. |
+| `make lab-desktop LAB=local` | With the prepared guest off: package its desktop cache and separate synthetic key disk. Does not rotate the identity. |
+| `make lab-boot LAB=local` | Boot the lab's disk. `INSTALLER=1` boots the ISO first; `MEDIA=1` attaches recovery media. Use `DESKTOP=1` and `KEY=1` only without the ISO. |
 | `make lab-destroy LAB=local` | Show the lab directory and delete it after you type the lab name. Refuses running guests, symlinks and directories the launcher did not create. |
 | `make lab-removal-check` | Delete the harness and its wiring in a throwaway copy of `REV`, compare production outputs and dry-run the local install targets. No installation. |
 
@@ -79,6 +80,35 @@ foreign-owned file and no failed units. Compare the host-side `keep.img` hash
 again after shutdown. Re-preparing replaces the snapshot and its synthetic
 identity, so use a fresh lab name for another install.
 
+## Restore the desktop offline
+
+After the console checks, with the guest off, run on the host:
+
+```nu
+make lab-desktop LAB=local
+make lab-boot LAB=local DESKTOP=1 KEY=1
+```
+
+In guest Bash, import only the cache this lab prepared. `--no-check-sigs`
+trusts its contents. Never use it with untrusted media.
+
+```sh
+sudo mount --mkdir -o ro /dev/disk/by-id/virtio-nixlab-desktop /media
+sudo mount --mkdir -o ro /dev/disk/by-id/virtio-nixlab-key /key
+sudo nix copy --all --no-check-sigs --from file:///media/cache
+cd ~/devel/tools/dotfiles
+make bootstrap HOST=nixos AGE_KEY=/key/keys.txt
+```
+
+To check retry behavior, decline activation, unmount `/key` and run
+`make bootstrap HOST=nixos` again. Confirm only in the guest. After the
+switch, power off and boot with `make lab-boot LAB=local`, without media.
+Do not use `SOFTWARE=1` for the desktop: Niri needs VirGL and stays black
+without it. Consoles and SDDM work either way.
+
+To rehearse the fallback, pick Generation 1 in the boot menu. Afterwards reset
+the family passwords as described in [Installation and Recovery](../README.md).
+
 ## What the guest snapshot changes
 
 `lab-prepare` exports the revision's tracked files without history, remote or
@@ -93,10 +123,12 @@ files differ from the source revision:
   generated serial.
 - `lab-guest.nix` keeps Tailscale, the Amp runners and Rex off, including
   after an ordinary `make nixos` inside the guest. The Tailscale tray client
-  still starts and has no daemon to talk to.
+  still starts and has no daemon to talk to. Offline guests also skip the
+  scheduled Flatpak downloads.
 - `.sops.yaml` and every file in `secrets/` are replaced by synthetic values
   with the same keys, encrypted to a fresh lab-only age key. The private key
-  stays in the lab directory under `identity/`, outside the snapshot and media.
+  stays outside the checkout and caches. `lab-desktop` copies it from
+  `identity/keys.txt` to `key.img`, attached read-only only with `KEY=1`.
 
 The source checkout is only read.
 
@@ -105,7 +137,8 @@ The source checkout is only read.
 - Every guest gets 4 vCPUs, 12 GiB RAM, its own disk serial (`nixlab-…`),
   UEFI variable store and directory under `~/.local/state/nixos-lab/<name>`
   (mode 0700). Prepared guests also have a persistent 16 MiB writable marker
-  disk. The installer DVD and the read-only media disk attach separately.
+  disk. The installer DVD and the read-only media disks attach separately.
+  Emulated HDA output uses a silent backend, with no host microphone or sound.
 - QEMU starts with `-nodefaults` and **no network device**. There is no NIC,
   port forward, shared folder, clipboard agent, USB passthrough or host disk.
   Unprivileged QEMU user networking cannot block the LAN, tailnet or host

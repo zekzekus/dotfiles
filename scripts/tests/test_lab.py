@@ -151,11 +151,14 @@ class LabTest(unittest.TestCase):
         before = subprocess.run(["git", "-C", str(src), "status", "--porcelain", "--ignored"],
                                 capture_output=True, text=True).stdout
         self.stub("nix", '''case "$1" in
-          build) mkdir -p "$4.target"; ln -sfn "$4.target" "$4" ;;
-          copy|flake) dir=${4#file://}; [ "$1" = flake ] && dir=${5#file://}; mkdir -p "${dir%%\\?*}" ;;
+          build) echo "${5#*#}" > "$4.target"; ln -sfn "$4.target" "$4" ;;
+          copy) dir=${3#file://}; dir=${dir%%\\?*}; mkdir -p "$dir"
+                shift 3; for path in "$@"; do cat "$path" >> "$dir/paths" || exit 1; done ;;
+          flake) dir=${4#file://}; mkdir -p "${dir%%\\?*}" ;;
         esac''')
         self.env["LAB_GUEST_TEMPLATES"] = str(ROOT / "nix/lab/guest")
-        self.env["LAB_GUEST_TOOLS"] = "/nix/store/fixture-tools"
+        self.env["LAB_GUEST_TOOLS"] = str(self.base / "tools")
+        (self.base / "tools").write_text("fixture-tools")
         self.lab("new", "local")
         lab = self.state / "nixos-lab/local"
         result = subprocess.run([shutil.which("bash"), str(ROOT / "scripts/lab"), "prepare", "local"],
@@ -199,7 +202,22 @@ class LabTest(unittest.TestCase):
                 self.assertNotIn(secret.encode(), data, path)
                 self.assertNotIn(prod.encode(), data, path)
                 self.assertNotIn(b"example.invalid", data, path)
-        self.assertNotIn(b"AGE-SECRET-KEY", (lab / "media.img").read_bytes())
+        self.lab("desktop", "local")
+        key = (lab / "identity/keys.txt").read_bytes()
+        self.assertTrue(key in (lab / "key.img").read_bytes())
+        desktop = (lab / "desktop.img").read_bytes()
+        self.assertTrue(b"nixosConfigurations.nixos.config.system.build.toplevel" in desktop)
+        self.assertTrue(b"nixosConfigurations.nixos.pkgs.base16-schemes" in desktop)
+        for image in ("media.img", "desktop.img"):
+            self.assertFalse(b"AGE-SECRET-KEY" in (lab / image).read_bytes())
+        for option in ("--key", "--desktop"):
+            self.lab("boot", "local", "--installer", option, code=1)
+        self.lab("boot", "local", "--desktop")
+        self.assertNotIn("key.img", " ".join(self.qemu_args()))
+        self.lab("boot", "local", "--desktop", "--key")
+        args = self.qemu_args()
+        for image in ("key", "desktop"):
+            self.assertIn(f"if=none,id={image},format=raw,readonly=on,file={lab}/{image}.img", args)
         self.assertEqual(before, subprocess.run(["git", "-C", str(src), "status", "--porcelain", "--ignored"],
                                                 capture_output=True, text=True).stdout)
 

@@ -31,6 +31,7 @@ help:
 	@echo "  make install-plan HOST=nixos - Read-only install preview: disks to erase and keep"
 	@echo "  make install HOST=nixos - Live installer only: confirm a blank disk and install recovery"
 	@echo "  make install-finish HOST=nixos - Resume checkout and password setup on mounted recovery"
+	@echo "  make bootstrap HOST=nixos [AGE_KEY=path] - Verify recovery identity and switch to the desktop"
 	@echo "  make lab-check     - Disposable VM recovery lab (see nix/docs/recovery-lab.md)"
 	@echo "  make check         - Run all checks (format, deadnix, statix)"
 	@echo "  make fmt           - Format all Nix files with alejandra"
@@ -130,14 +131,17 @@ update-helium:
 update-pinned: update-amp update-amp-acp update-grokbot update-helium
 
 # A live installer's own hostname is `nixos` too. Only accept an explicit HOST.
-.PHONY: install install-finish
-install-plan install install-finish: export INSTALL_HOST := $(if $(filter command line,$(origin HOST)),$(HOST))
-install-plan install install-finish: export INSTALL_REMOTE := $(REMOTE)
+.PHONY: install install-finish bootstrap
+install-plan install install-finish bootstrap: export INSTALL_HOST := $(if $(filter command line,$(origin HOST)),$(HOST))
+install-plan install install-finish bootstrap: export INSTALL_REMOTE := $(REMOTE)
 install-plan:
 	@bash scripts/install-plan --host "$$INSTALL_HOST"
 
 install install-finish:
 	@bash scripts/install "$@" "$$INSTALL_HOST"
+
+bootstrap:
+	@bash scripts/bootstrap "$$INSTALL_HOST" "$$AGE_KEY"
 
 check:
 	@echo "Checking flake..."

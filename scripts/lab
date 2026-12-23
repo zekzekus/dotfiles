@@ -14,8 +14,9 @@ usage() {
   cat >&2 <<'EOF'
 Usage: lab check
        lab new NAME [--software]
-       lab boot NAME [--installer] [--media] [--software]
+       lab boot NAME [--installer] [--media] [--desktop] [--key] [--software]
        lab prepare NAME [REV]
+       lab desktop NAME
        lab removal-check [REV]
        lab destroy NAME
 
@@ -23,6 +24,8 @@ NAME is 1-24 characters: a lowercase letter, then lowercase letters, digits or
 hyphens. Guests never receive paths, block devices or SSH destinations.
   --installer  attach the installer ISO and boot it first
   --media      attach the lab's prepared read-only media disk
+  --desktop    attach the offline desktop cache written by 'desktop'
+  --key        attach the disposable identity disk to the installed guest
   --software   plain virtio-vga without VirGL (rendering diagnostics)
 prepare exports REV (default HEAD) of the checkout in the current directory
 into an isolated guest snapshot, builds it and writes the media disk.
@@ -84,7 +87,8 @@ installer_iso() {
 }
 
 run_guest() {
-  local name=$1 dir=$2 installer=$3 software=$4 with_media=${5:-0} serial iso
+  local name=$1 dir=$2 installer=$3 software=$4 serial iso image
+  shift 4
   is_running "$dir" && die "lab '$name' is already running"
   local extra=()
   if [[ -e $dir/keep.img || -L $dir/keep.img ]]; then
@@ -92,11 +96,12 @@ run_guest() {
     extra+=(-drive "if=none,id=keep,format=raw,file=$dir/keep.img"
       -device "virtio-blk-pci,drive=keep,serial=nixlab-keep")
   fi
-  if [[ $with_media == 1 ]]; then
-    [[ -f $dir/media.img ]] || die "lab '$name' has no media; run 'prepare' first"
-    extra+=(-drive "if=none,id=media,format=raw,readonly=on,file=$dir/media.img"
-      -device "virtio-blk-pci,drive=media,serial=nixlab-media")
-  fi
+  for image in "$@"; do
+    [[ $image == media || $installer == 0 ]] || die 'Only recovery media may accompany the installer'
+    [[ -f $dir/$image.img && ! -L $dir/$image.img ]] || die "lab '$name' has no valid $image image"
+    extra+=(-drive "if=none,id=$image,format=raw,readonly=on,file=$dir/$image.img"
+      -device "virtio-blk-pci,drive=$image,serial=nixlab-$image")
+  done
   serial=$(field "$dir" serial)
   local display=(-device virtio-vga-gl -display "gtk,gl=on")
   [[ $software == 1 ]] && display=(-device virtio-vga -display "gtk,gl=off")
@@ -119,6 +124,7 @@ run_guest() {
     -device "virtio-blk-pci,drive=disk0,serial=$serial,bootindex=1" \
     "${media[@]}" "${extra[@]}" \
     "${display[@]}" \
+    -audiodev none,id=silent -device intel-hda -device hda-output,audiodev=silent \
     -device virtio-rng-pci -device qemu-xhci -device usb-tablet \
     -chardev "file,id=serial0,append=on,path=$dir/serial.log" -serial chardev:serial0 \
     -qmp "unix:$dir/qmp.sock,server=on,wait=off"
@@ -217,7 +223,7 @@ secret_format() {
 }
 
 cmd_prepare() {
-  local name=$1 rev=$2 dir src commit snap checkout host_dir identity recipient file target format stage size_kib
+  local name=$1 rev=$2 dir src commit snap checkout host_dir identity recipient file target format stage
   dir=$(existing_lab "$name")
   is_running "$dir" && die "lab '$name' is running; power it off before preparing media"
   src=$(git rev-parse --show-toplevel 2>/dev/null) || die "run from the dotfiles checkout"
@@ -226,6 +232,7 @@ cmd_prepare() {
   commit=$(git -C "$src" rev-parse --verify --quiet "$rev^{commit}") || die "unknown revision '$rev'"
 
   snap=$dir/snapshot
+  rm -f "$dir/key.img" "$dir/desktop.img"
   rm -rf --one-file-system -- "$snap"
   mkdir -m 0700 "$snap"
   checkout=$snap/checkout
@@ -249,8 +256,8 @@ cmd_prepare() {
   (umask 077 && age-keygen -pq -o "$identity/keys.txt" 2>/dev/null)
   recipient=$(age-keygen -y "$identity/keys.txt")
   printf '%s\n' '# DISPOSABLE LAB GUEST: synthetic secrets for a lab-only age key.' \
-    'creation_rules:' '  - path_regex: ^secrets/' '    key_groups:' '      - age:' \
-    "          - $recipient" >"$checkout/.sops.yaml"
+    'keys:' "  - &nixos $recipient" 'creation_rules:' '  - path_regex: ^secrets/' \
+    '    key_groups:' '      - age:' '          - *nixos' >"$checkout/.sops.yaml"
   for file in "$checkout"/secrets/*; do
     [[ -f $file ]] || continue
     format=$(secret_format "$file")
@@ -306,9 +313,7 @@ mv "\$HOME/checkout" "\$HOME/dotfiles"
 echo "Checkout ready at ~/dotfiles (\$(git -C "\$HOME/dotfiles" log -1 --format=%s))"
 EOF
   chmod 0555 "$stage/import"
-  size_kib=$(($(du -sk "$stage" | cut -f1) * 5 / 4 + 65536))
-  rm -f "$dir/media.img"
-  mkfs.ext4 -q -L nixlab-media -d "$stage" "$dir/media.img" "${size_kib}k"
+  write_image "$stage" "$dir/media.img" nixlab-media
   rm -rf --one-file-system -- "$stage"
   # Writable and persistent: preparing new media must never restore the marker.
   if [[ ! -e $dir/keep.img && ! -L $dir/keep.img ]]; then
@@ -316,6 +321,37 @@ EOF
     truncate -s 16M "$dir/keep.img"
   fi
   echo "Prepared lab '$name' from $commit; media $(du -h "$dir/media.img" | cut -f1)"
+}
+
+write_image() {
+  local size_kib
+  size_kib=$(($(du -sk "$1" | cut -f1) * 5 / 4 + 65536))
+  rm -f "$2.new"
+  (umask 077 && mkfs.ext4 -q -L "$3" -d "$1" "$2.new" "${size_kib}k")
+  mv -T "$2.new" "$2"
+}
+
+# Keep the large desktop closure out of the live installer's RAM, and the
+# private identity out of both Nix caches. Neither disk is attached by default.
+cmd_desktop() {
+  local dir snap stage flake
+  dir=$(existing_lab "$1")
+  exec 9>"$dir/lock"
+  flock -n 9 || die "lab '$1' is running; power it off first"
+  snap=$dir/snapshot
+  [[ -e $snap/gcroots/desktop && -f $dir/identity/keys.txt ]] || die "run 'prepare' first"
+  flake="git+file://$snap/checkout"
+  stage=$snap/desktop-media
+  mkdir -p "$stage"
+  # Stylix reads its theme at evaluation time, outside the runtime closure.
+  nix build --impure --out-link "$snap/gcroots/themes" "$flake#nixosConfigurations.nixos.pkgs.base16-schemes"
+  nix copy --to "file://$stage/cache?compression=zstd&compression-level=1" \
+    "$(readlink "$snap/gcroots/desktop")" "$(readlink "$snap/gcroots/themes")"
+  nix flake archive --to "file://$stage/cache?compression=zstd" "$flake"
+  write_image "$stage" "$dir/desktop.img" nixlab-desktop
+  rm -rf --one-file-system -- "$stage"
+  write_image "$dir/identity" "$dir/key.img" nixlab-key
+  echo "Desktop and separate key media ready for '$1'."
 }
 
 # Remove one exact wiring line or fragment; anything but one match means the
@@ -390,20 +426,17 @@ cmd_removal_check() {
     die "removal check: production outputs changed when the lab was removed"
   fi
   local recipes
-  recipes=$(make -s -C "$bare" -n install-plan install install-finish HOST=nixos)
+  recipes=$(make -s -C "$bare" -n install-plan install install-finish bootstrap HOST=nixos)
+  [[ $recipes == *'scripts/bootstrap '* ]] || die 'removal check: missing bootstrap recipe'
   [[ $recipes == *'scripts/install-plan --host '* && $recipes == *'scripts/install "install" '* &&
     $recipes == *'scripts/install "install-finish" '* ]] || die "removal check: missing local install recipe"
   bash -n "$bare/scripts/install-plan"
   bash -n "$bare/scripts/install"
+  bash -n "$bare/scripts/bootstrap"
+  bash -n "$bare/scripts/restore-age"
   test -f "$bare/nix/provision/install-target.nix"
   echo "Removal check passed for $commit: NixOS, recovery, Home Manager, Darwin,"
   echo "example and setup outputs are identical without the lab; local install targets remain."
-}
-
-cmd_boot() {
-  local name=$1 installer=$2 software=$3 with_media=$4 dir
-  dir=$(existing_lab "$name")
-  run_guest "$name" "$dir" "$installer" "$software" "$with_media"
 }
 
 cmd_destroy() {
@@ -435,16 +468,23 @@ new | boot)
   name=$1
   shift
   check_name "$name"
-  installer=0 software=0 with_media=0
+  installer=0 software=0 images=()
   for arg in "$@"; do
     case $arg in
     --software) software=1 ;;
     --installer) [[ $command == boot ]] || usage; installer=1 ;;
-    --media) [[ $command == boot ]] || usage; with_media=1 ;;
+    --media | --desktop | --key) [[ $command == boot ]] || usage; images+=("${arg#--}") ;;
     *) die "unknown argument '$arg' (the launcher takes no paths, devices or SSH targets)" ;;
     esac
   done
-  if [[ $command == new ]]; then cmd_new "$name" "$software"; else cmd_boot "$name" "$installer" "$software" "$with_media"; fi
+  if [[ $command == new ]]; then cmd_new "$name" "$software"; else
+    dir=$(existing_lab "$name")
+    run_guest "$name" "$dir" "$installer" "$software" "${images[@]}"
+  fi
+  ;;
+desktop)
+  [[ $# -eq 1 ]] || usage
+  cmd_desktop "$1"
   ;;
 prepare)
   [[ $# -ge 1 && $# -le 2 ]] || usage

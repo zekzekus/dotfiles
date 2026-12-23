@@ -41,7 +41,23 @@ checkout, the UEFI NixOS live installer, and a host with the shared
    formats or reinstalls. For earlier failures stop and inspect the disk.
 4. Power off, detach the media and boot from disk. Verify login, `sudo` and
    `~/devel/tools/dotfiles` (reviewed HEAD with generated hardware staged).
-   Stop here: this is a console system without Home Manager or personal services.
+   This recovery generation has no desktop, Home Manager or personal services.
+5. From that checkout as `zekus`, run `make bootstrap HOST=nixos AGE_KEY=/path/to/keys.txt`
+   with an independent, **disposable** age backup. The command checks the booted
+   generation and installed tree, matches the key to `&nixos` in `.sops.yaml`,
+   tests decryption and runs `make doctor`. It never replaces an existing key.
+   Review the results before confirming the normal `make nixos` switch, which
+   includes Home Manager. No separate home activation is needed.
+6. To resume after restoring the key, run `make bootstrap HOST=nixos` from
+   recovery. Do not reinstall. After a successful switch, detach the backup
+   and reboot. Keep the recovery entry in the boot menu until the desktop
+   works. Booting an older generation does not roll back the checkout or home.
+7. Set passwords for the other desktop accounts with `sudo passwd <name>`.
+   Repeat this after every recovery boot: recovery declares only `zekus`, so
+   NixOS drops the other accounts' passwords. Their homes and UIDs remain, but
+   the desktop generation brings the accounts back locked.
+
+Never use a real vault or personal key in a rehearsal.
 
 ## 1. Choose the target and prepare the OS
 

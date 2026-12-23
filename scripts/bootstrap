@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Run from the installed recovery console, never from installation media.
+set -euo pipefail
+die() { echo "bootstrap: $*" >&2; exit 1; }
+
+host=${1:-}
+[[ -z ${INSTALL_REMOTE:-} && $host =~ ^[a-z][a-z0-9-]{0,62}$ ]] || die 'Select a local HOST explicitly.'
+[[ $(hostname -s) == "$host" && -f nix/hosts/$host/disk-config.nix ]] || die 'Wrong host or missing storage configuration.'
+[[ -f /var/lib/recovery-install ]] || die 'Boot the installed recovery generation first.'
+read -r revision tree system </var/lib/recovery-install
+[[ $(readlink -e /run/booted-system) == "$system" ]] || die 'Reboot into the recovery generation.'
+[[ $(id -un) == zekus && $HOME == /home/zekus && $(pwd -P) == "$HOME/devel/tools/dotfiles" ]] || die 'Run from the installed checkout as zekus.'
+[[ $(git rev-parse HEAD) == "$revision" && $(git write-tree) == "$tree" ]] || die 'Checkout differs from the installed revision and staged hardware.'
+git diff --quiet || die 'Review unstaged changes before bootstrap.'
+
+bash scripts/restore-age "$host" "${2:-}"
+make doctor HOST="$host" TARGET=nixos FLAKE=.
+read -r -p "Activate $host with integrated Home Manager? [y/N] " answer
+[[ $answer == y ]] || die 'Activation cancelled. Rerun bootstrap to resume with the verified key.'
+make nixos HOST="$host" FLAKE=.
+echo 'Reboot into the desktop. Keep the recovery generation in the boot menu.'

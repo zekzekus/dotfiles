@@ -2,7 +2,7 @@
 # the root Makefile. LAB names a VM, never a host, path or device.
 # SOFTWARE=1 disables VirGL; INSTALLER=1 and MEDIA=1 attach the installer ISO
 # and the prepared read-only media; REV picks the commit `lab-prepare` exports.
-.PHONY: lab-check lab-new lab-prepare lab-boot lab-destroy lab-removal-check
+.PHONY: lab-check lab-new lab-prepare lab-desktop lab-boot lab-destroy lab-removal-check
 
 LAB_RUN = nix run --impure $(FLAKE)\#lab --
 
@@ -15,8 +15,11 @@ lab-new:
 lab-prepare:
 	@$(LAB_RUN) prepare "$(LAB)" $(if $(REV),"$(REV)")
 
+lab-desktop:
+	@$(LAB_RUN) desktop "$(LAB)"
+
 lab-boot:
-	@$(LAB_RUN) boot "$(LAB)" $(if $(filter 1,$(INSTALLER)),--installer) $(if $(filter 1,$(MEDIA)),--media) $(if $(filter 1,$(SOFTWARE)),--software)
+	@$(LAB_RUN) boot "$(LAB)" $(if $(filter 1,$(INSTALLER)),--installer) $(if $(filter 1,$(MEDIA)),--media) $(if $(filter 1,$(SOFTWARE)),--software) $(if $(filter 1,$(DESKTOP)),--desktop) $(if $(filter 1,$(KEY)),--key)
 
 lab-destroy:
 	@$(LAB_RUN) destroy "$(LAB)"

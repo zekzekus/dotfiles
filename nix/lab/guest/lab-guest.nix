@@ -7,6 +7,9 @@
   ...
 }: {
   services.tailscale.enable = lib.mkForce false;
+  # No NIC: keep Flatpak itself, but do not contact external app stores.
+  systemd.services.flatpak-managed-install.enable = false;
+  systemd.timers.flatpak-managed-install-timer.enable = false;
   home-manager.users.${common.username} = {
     services.amp-runners.enable = lib.mkForce false;
     services.rex.enable = lib.mkForce false;

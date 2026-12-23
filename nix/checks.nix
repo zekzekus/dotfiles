@@ -19,8 +19,11 @@ in {
           ./doctor.nix
           ../Makefile
           ../scripts/doctor
+          ../scripts/bootstrap
+          ../scripts/restore-age
           ../scripts/restore-keys
           ../scripts/tests/test_doctor.py
+          ../scripts/tests/test_bootstrap.py
         ];
       };
       updaterSource = pkgs.lib.fileset.toSource {
@@ -61,7 +64,7 @@ in {
           export HOME=$TMPDIR/home
           mkdir -p "$HOME"
           cd ${doctorSource}
-          shellcheck scripts/doctor scripts/restore-keys
+          shellcheck scripts/doctor scripts/restore-keys scripts/bootstrap scripts/restore-age
           python3 -B -m unittest discover -s scripts/tests -v
           touch $out
         '';
