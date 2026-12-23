@@ -60,6 +60,7 @@ class LabTest(unittest.TestCase):
                      ["new", "Local"], ["new", "local", "--installer"],
                      ["boot", "local", "--ubuntu"], ["new", "local", "--ssh"], ["new", "local", "--replaces"],
                      ["new", "local", "--ubuntu", "--replaces", "old"], ["boot", "local", "--replaces", "old"],
+                     ["new", "local", "--adds", "old", "--replaces", "old"],
                      ["boot", "local", "/dev/nvme0n1"], ["boot", "local", "--ssh=root@host"],
                      ["destroy", "local", "extra"], ["new"]):
             with self.subTest(args=args):
@@ -136,7 +137,11 @@ class LabTest(unittest.TestCase):
         host = src / "nix/hosts/nixos"
         host.mkdir(parents=True)
         (src / "secrets").mkdir()
-        (src / "flake.nix").write_text("{}")
+        (src / "flake.nix").write_text("    hosts = {\n    };\n    nixosConfigurations = {\n    };\n")
+        example = src / "nix/hosts/example-nixos"
+        example.mkdir()
+        (example / "configuration.nix").write_text('networking.hostName = "example-nixos";\n  system.stateVersion = "26.05";\n')
+        (example / "hardware-configuration.nix").write_text("# fixture")
         (src / "scripts").mkdir()
         shutil.copy(ROOT / "scripts/install-inputs", src / "scripts/install-inputs")
         for name in ("configuration.nix", "hardware-configuration.nix"):
@@ -146,7 +151,7 @@ class LabTest(unittest.TestCase):
         prod = subprocess.run(["age-keygen", "-y", str(prod_key)], check=True,
                               capture_output=True, text=True).stdout.strip()
         plaintexts = {"aws.yaml": ("yaml", f"acct:\n    role-arn: {secret}\n"),
-                      "runner.env": ("dotenv", f"AMP_API_KEY={secret}\n"),
+                      "amp-runner-work.env": ("dotenv", f"AMP_API_KEY={secret}\n"),
                       "ssh-config": ("binary", f"Host {secret}\n")}
         for name, (fmt, text) in plaintexts.items():
             out = subprocess.run(["sops", "--encrypt", "--age", prod, "--input-type", fmt,
@@ -161,7 +166,7 @@ class LabTest(unittest.TestCase):
         before = subprocess.run(["git", "-C", str(src), "status", "--porcelain", "--ignored"],
                                 capture_output=True, text=True).stdout
         self.stub("nix", '''case "$1" in
-          build) flake=${5%%#*}; cat "${flake#git+file://}"/nix/hosts/nixos/{disk-config.nix,recovery-admin.pub} > ''' + str(self.base / "built") + '''
+          build) flake=${5%%#*}; cat "${flake#git+file://}"/nix/hosts/nixos*/{disk-config.nix,recovery-admin.pub} 2>/dev/null > ''' + str(self.base / "built") + '''
                  echo "${5#*#}" > "$4.target"; ln -sfn "$4.target" "$4" ;;
           copy) dir=${3#file://}; dir=${dir%%\\?*}; mkdir -p "$dir"
                 shift 3; for path in "$@"; do cat "$path" >> "$dir/paths" || exit 1; done ;;
@@ -238,14 +243,33 @@ class LabTest(unittest.TestCase):
         self.assertEqual(before, subprocess.run(["git", "-C", str(src), "status", "--porcelain", "--ignored"],
                                                 capture_output=True, text=True).stdout)
 
-        # Different hardware takes over the same identity once the original is gone.
         self.lab("new", "blank")
+        def prepare(name):
+            result = subprocess.run([shutil.which("bash"), str(ROOT / "scripts/lab"), "prepare", name],
+                                    env=self.env, cwd=src, text=True, capture_output=True)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            return self.state / "nixos-lab" / name / "snapshot/checkout"
+
+        # A second host gets its own key and reads only the files it was granted.
+        self.lab("new", "second", "--adds", "local")
+        added = prepare("second")
+        own = self.state / "nixos-lab/second/identity/keys.txt"
+        self.assertNotEqual(own.read_bytes(), key)
+        for keyfile, granted in ((own, {"aws.yaml", "ssh-config"}), (lab / "identity/keys.txt", set(plaintexts))):
+            readable = {name for name, (fmt, _) in plaintexts.items() if subprocess.run(
+                ["sops", "--decrypt", "--input-type", fmt, "--output-type", fmt, str(added / "secrets" / name)],
+                env=dict(self.env, SOPS_AGE_KEY_FILE=str(keyfile)), capture_output=True).returncode == 0}
+            self.assertEqual(readable, granted)
+        self.assertIn('hostName = "nixos2"', (added / "nix/hosts/nixos2/workstation.nix").read_text())
+        self.assertIn("nixos2 = mkNixosSystem hosts.nixos2;", (added / "flake.nix").read_text())
+        self.assertEqual({p.name: p.read_bytes() for p in (checkout / "secrets").iterdir()}, ciphertext)
+        self.assertIn("not a nixos guest", self.lab("new", "third", "--adds", "second", code=1))
+
+        # Different hardware takes over the same identity once the original is gone.
         self.assertIn("run 'prepare' on it first", self.lab("new", "spare", "--replaces", "blank", code=1))
         self.lab("new", "spare", "--replaces", "local")
         self.lab("destroy", "local", stdin="local\n")
-        result = subprocess.run([shutil.which("bash"), str(ROOT / "scripts/lab"), "prepare", "spare"],
-                                env=self.env, cwd=src, text=True, capture_output=True)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        prepare("spare")
         spare = self.state / "nixos-lab/spare"
         self.assertEqual((spare / "identity/keys.txt").read_bytes(), key)
         self.assertEqual({p.name: p.read_bytes() for p in (spare / "snapshot/checkout/secrets").iterdir()}, ciphertext)

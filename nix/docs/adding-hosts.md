@@ -42,7 +42,8 @@ cp /etc/nixos/hardware-configuration.nix nix/hosts/new-desktop/hardware-configur
 
 For a machine installed with `make install`, skip that copy: keep the fixture and
 give the installer `DISK=/dev/disk/by-id/...`; it generates the hardware file on
-the new machine. The host's `&new-desktop` recipient needs access only to the
+the new machine. Set `system.stateVersion = "25.05"`, the value in
+`nix/provision/recovery.nix`. The host's `&new-desktop` recipient needs access only to the
 encrypted files its configuration uses.
 
 Edit `configuration.nix`: change `networking.hostName`, use the installer's

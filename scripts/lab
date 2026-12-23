@@ -17,7 +17,7 @@ STATE_ROOT="${XDG_STATE_HOME:-$HOME/.local/state}/nixos-lab"
 usage() {
   cat >&2 <<'EOF'
 Usage: lab check
-       lab new NAME [--ubuntu | --replaces OLD] [--software]
+       lab new NAME [--ubuntu | --replaces OLD | --adds OLD] [--software]
        lab boot NAME [--installer] [--media] [--desktop] [--key] [--ssh] [--software]
        lab prepare NAME [REV]
        lab desktop NAME
@@ -35,6 +35,8 @@ hyphens. Guests never receive paths, block devices or SSH destinations.
   --ubuntu     start from a running Ubuntu server instead of a blank disk
   --replaces   different hardware taking over from the prepared lab OLD: copies its
                age key and encrypted files, after which OLD can be destroyed
+  --adds       a second host, nixos2, beside the prepared lab OLD: gets its own age
+               key, which OLD's key authorizes for some of the encrypted files
   --software   plain virtio-vga without VirGL (rendering diagnostics)
 prepare exports REV (default HEAD) of the checkout in the current directory
 into an isolated guest snapshot, builds it and writes the media disk.
@@ -231,16 +233,17 @@ seed_ubuntu() {
 }
 
 cmd_new() {
-  local name=$1 software=$2 ubuntu=$3 replaces=$4 dir serial old='' controller=virtio size=$DISK_GIB
+  local name=$1 software=$2 ubuntu=$3 replaces=$4 adds=$5 dir serial old='' host=nixos controller=virtio size=$DISK_GIB
   dir=$(lab_dir "$name")
   mkdir -p "${STATE_ROOT%/*}"
   [[ -e $STATE_ROOT || -L $STATE_ROOT ]] || mkdir -m 0700 "$STATE_ROOT"
   check_private_dir "$STATE_ROOT"
   [[ ! -e $dir && ! -L $dir ]] || die "lab '$name' already exists at $dir; use 'boot' or 'destroy'"
-  if [[ -n $replaces ]]; then
-    old=$(existing_lab "$replaces")
-    [[ -f $old/identity/keys.txt && -d $old/snapshot/checkout/secrets ]] || die "lab '$replaces' has no identity; run 'prepare' on it first"
-    controller=nvme size=$REPLACEMENT_DISK_GIB
+  if [[ -n $replaces$adds ]]; then
+    old=$(existing_lab "$replaces$adds")
+    [[ -f $old/identity/keys.txt && -d $old/snapshot/checkout/secrets ]] || die "lab '$replaces$adds' has no identity; run 'prepare' on it first"
+    [[ $(field "$old" host) == nixos ]] || die "lab '$replaces$adds' is not a nixos guest"
+    if [[ -n $adds ]]; then host=nixos2; else controller=nvme size=$REPLACEMENT_DISK_GIB; fi
   fi
   mkdir -m 0700 "$dir"
   serial="nixlab-$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')"
@@ -248,7 +251,7 @@ cmd_new() {
   ssh-keygen -q -t ed25519 -N "" -C "lab-$name" -f "$dir/ssh/id_ed25519"
   install -m 0600 "$LAB_OVMF_VARS" "$dir/OVMF_VARS.fd"
   # Written last: a directory without lab.env is not a lab and destroy refuses it.
-  printf 'name=%s\nserial=%s\ncontroller=%s\ncreated=%s\n' "$name" "$serial" "$controller" "$(date -u +%FT%TZ)" >"$dir/lab.env.new"
+  printf 'name=%s\nhost=%s\nserial=%s\ncontroller=%s\ncreated=%s\n' "$name" "$host" "$serial" "$controller" "$(date -u +%FT%TZ)" >"$dir/lab.env.new"
   if [[ $ubuntu == 1 ]]; then
     mv "$dir/lab.env.new" "$dir/lab.env"
     seed_ubuntu "$dir"
@@ -257,7 +260,8 @@ cmd_new() {
     echo "Run 'prepare', then 'boot --media --ssh'."
     return
   fi
-  # Only what survives a dead machine: its backed-up key and what Git holds.
+  # Only what survives a dead machine: its backed-up key and what Git holds. An
+  # added host needs the same to authorize its own key.
   if [[ -n $old ]]; then
     mkdir -m 0700 "$dir/backup"
     cp -a "$old/identity/keys.txt" "$old/snapshot/checkout/.sops.yaml" "$old/snapshot/checkout/secrets" "$dir/backup/"
@@ -299,9 +303,22 @@ secret_format() {
   esac
 }
 
+# Declare a second workstation as nix/docs/adding-hosts.md describes. It exists
+# only in the snapshot; production keeps no fixture host.
+declare_host() {
+  local checkout=$1 host=$2 dir=$1/nix/hosts/$2
+  cp -r "$checkout/nix/hosts/example-nixos" "$dir"
+  # Same release as the recovery system that installs it.
+  sed -i "s/\"example-nixos\"/\"$host\"/; s/stateVersion = .*/stateVersion = \"25.05\";/" "$dir/configuration.nix"
+  sed -i "s/^    hosts = {\$/&\n      $host = exampleHosts.example-nixos \/\/ {hostname = \"$host\";};/
+    s/^    nixosConfigurations = {\$/&\n      $host = mkNixosSystem hosts.$host;/" "$checkout/flake.nix"
+  [[ $(grep -c "^      $host = " "$checkout/flake.nix") == 2 ]] || die "cannot declare $host in this revision's flake.nix"
+}
+
 cmd_prepare() {
-  local name=$1 rev=$2 dir src commit snap checkout host_dir identity recipient file target format stage
+  local name=$1 rev=$2 host dir src commit snap checkout host_dir identity recipient file target format stage
   dir=$(existing_lab "$name")
+  host=$(field "$dir" host)
   is_running "$dir" && die "lab '$name' is running; power it off before preparing media"
   src=$(git rev-parse --show-toplevel 2>/dev/null) || die "run from the dotfiles checkout"
   [[ -f $src/flake.nix && -f $src/nix/hosts/nixos/configuration.nix ]] || die "$src is not the dotfiles checkout"
@@ -317,8 +334,9 @@ cmd_prepare() {
   echo "Exporting $commit (tracked files only, no history, remote or Git config)"
   git -C "$src" archive "$commit" | tar -x -C "$checkout"
 
-  host_dir=$checkout/nix/hosts/nixos
-  [[ -f $host_dir/hardware-configuration.nix ]] || die "revision lacks nix/hosts/nixos"
+  host_dir=$checkout/nix/hosts/$host
+  [[ $host == nixos ]] || declare_host "$checkout" "$host"
+  [[ -f $host_dir/hardware-configuration.nix ]] || die "revision lacks nix/hosts/$host"
   mv "$host_dir/configuration.nix" "$host_dir/workstation.nix"
   install -m 0644 "$LAB_GUEST_TEMPLATES"/*.nix "$host_dir/"
   # Model the hardware this guest will report, or the offline media lacks its system.
@@ -330,25 +348,41 @@ cmd_prepare() {
   rm -rf --one-file-system -- "$identity"
   mkdir -m 0700 "$identity"
   if [[ -d $dir/backup ]]; then
-    cp -a "$dir/backup/keys.txt" "$identity/"
     rm -rf --one-file-system -- "$checkout/secrets"
     cp -a "$dir/backup/secrets" "$dir/backup/.sops.yaml" "$checkout/"
+  fi
+  if [[ -d $dir/backup && $host == nixos ]]; then
+    cp -a "$dir/backup/keys.txt" "$identity/"
   else
     (umask 077 && age-keygen -pq -o "$identity/keys.txt" 2>/dev/null)
   fi
   recipient=$(age-keygen -y "$identity/keys.txt")
-  [[ -d $dir/backup ]] || printf '%s\n' '# DISPOSABLE LAB GUEST: synthetic secrets for a lab-only age key.' \
-    'keys:' "  - &nixos $recipient" 'creation_rules:' '  - path_regex: ^secrets/' \
-    '    key_groups:' '      - age:' '          - *nixos' >"$checkout/.sops.yaml"
-  for file in "$checkout"/secrets/*; do
-    [[ -f $file ]] || continue
-    format=$(secret_format "$file")
-    if [[ ! -d $dir/backup ]]; then
+  if [[ $host != nixos ]]; then
+    # Enroll the new key from an authorized one, without the runner tokens.
+    printf '%s\n' '# DISPOSABLE LAB GUEST: synthetic secrets for lab-only age keys.' \
+      'keys:' "  - &nixos $(age-keygen -y "$dir/backup/keys.txt")" "  - &$host $recipient" 'creation_rules:' \
+      '  - path_regex: ^secrets/(ssh-config|aws\.yaml)$' '    key_groups:' '      - age:' '          - *nixos' "          - *$host" \
+      '  - path_regex: ^secrets/' '    key_groups:' '      - age:' '          - *nixos' >"$checkout/.sops.yaml"
+    for file in secrets/ssh-config secrets/aws.yaml; do
+      (cd "$checkout" && SOPS_AGE_KEY_FILE=$dir/backup/keys.txt sops updatekeys --yes "$file")
+    done
+  elif [[ ! -d $dir/backup ]]; then
+    printf '%s\n' '# DISPOSABLE LAB GUEST: synthetic secrets for a lab-only age key.' \
+      'keys:' "  - &nixos $recipient" 'creation_rules:' '  - path_regex: ^secrets/' \
+      '    key_groups:' '      - age:' '          - *nixos' >"$checkout/.sops.yaml"
+    for file in "$checkout"/secrets/*; do
+      [[ -f $file ]] || continue
+      format=$(secret_format "$file")
       target=$file.lab
       synthetic_secret "$file" |
         (cd "$identity" && sops --encrypt --age "$recipient" --input-type "$format" --output-type "$format" /dev/stdin) >"$target"
       mv "$target" "$file"
-    fi
+    done
+  fi
+  for file in "$checkout"/secrets/*; do
+    [[ -f $file ]] || continue
+    [[ $host == nixos || $file != */amp-runner-* ]] || continue
+    format=$(secret_format "$file")
     SOPS_AGE_KEY_FILE=$identity/keys.txt sops --decrypt --input-type "$format" --output-type "$format" "$file" >/dev/null ||
       die "synthetic $(basename "$file") does not decrypt with the lab key"
   done
@@ -365,7 +399,7 @@ cmd_prepare() {
     # The guest supplies its disk and admin key at install time, like any new
     # machine. Add both here only for the prebuild, then drop them again.
     INSTALL_DISK=$(disk_id "$dir") INSTALL_ADMIN_KEY=$dir/ssh/id_ed25519.pub \
-      bash scripts/install-inputs nixos
+      bash scripts/install-inputs "$host"
     git add -A
   )
   printf 'source=%s\nsnapshot=%s\nrecipient=%s\nprepared=%s\n' "$commit" \
@@ -375,9 +409,9 @@ cmd_prepare() {
   mkdir -p "$snap/gcroots"
   local flake="git+file://$checkout" recovery output
   for output in toplevel formatMount; do
-    nix build --impure --out-link "$snap/gcroots/$output" "$flake#recoveryConfigurations.nixos.config.system.build.$output"
+    nix build --impure --out-link "$snap/gcroots/$output" "$flake#recoveryConfigurations.$host.config.system.build.$output"
   done
-  nix build --impure --out-link "$snap/gcroots/desktop" "$flake#nixosConfigurations.nixos.config.system.build.toplevel"
+  nix build --impure --out-link "$snap/gcroots/desktop" "$flake#nixosConfigurations.$host.config.system.build.toplevel"
   recovery=$(readlink "$snap/gcroots/toplevel")
   GIT_CONFIG_GLOBAL=/dev/null git -C "$checkout" reset -q --hard
 
@@ -440,7 +474,7 @@ cmd_desktop() {
   stage=$snap/desktop-media
   mkdir -p "$stage"
   # Stylix reads its theme at evaluation time, outside the runtime closure.
-  nix build --impure --out-link "$snap/gcroots/themes" "$flake#nixosConfigurations.nixos.pkgs.base16-schemes"
+  nix build --impure --out-link "$snap/gcroots/themes" "$flake#nixosConfigurations.$(field "$dir" host).pkgs.base16-schemes"
   nix copy --to "file://$stage/cache?compression=zstd&compression-level=1" \
     "$(readlink "$snap/gcroots/desktop")" "$(readlink "$snap/gcroots/themes")"
   nix flake archive --to "file://$stage/cache?compression=zstd" "$flake"
@@ -588,15 +622,15 @@ new | boot)
   name=$1
   shift
   check_name "$name"
-  installer=0 software=0 ssh=0 ubuntu=0 replaces='' images=()
+  installer=0 software=0 ssh=0 ubuntu=0 replaces='' adds='' images=()
   while [[ $# -gt 0 ]]; do
     arg=$1
     shift
     case $arg in
-    --replaces)
+    --replaces | --adds)
       [[ $command == new && $# -ge 1 ]] || usage
-      replaces=$1
-      check_name "$replaces"
+      check_name "$1"
+      if [[ $arg == --adds ]]; then adds=$1; else replaces=$1; fi
       shift
       ;;
     --software) software=1 ;;
@@ -607,8 +641,8 @@ new | boot)
     *) die "unknown argument '$arg' (the launcher takes no paths, devices or SSH targets)" ;;
     esac
   done
-  [[ $ubuntu == 0 || -z $replaces ]] || usage
-  if [[ $command == new ]]; then cmd_new "$name" "$software" "$ubuntu" "$replaces"; else
+  [[ ($ubuntu == 0 || -z $replaces$adds) && (-z $replaces || -z $adds) ]] || usage
+  if [[ $command == new ]]; then cmd_new "$name" "$software" "$ubuntu" "$replaces" "$adds"; else
     dir=$(existing_lab "$name")
     run_guest "$name" "$dir" "$installer" "$software" "$ssh" "${images[@]}"
   fi

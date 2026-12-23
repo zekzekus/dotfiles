@@ -10,8 +10,10 @@
   # No NIC: keep Flatpak itself, but do not contact external app stores.
   systemd.services.flatpak-managed-install.enable = false;
   systemd.timers.flatpak-managed-install-timer.enable = false;
-  home-manager.users.${common.username} = {
-    services.amp-runners.enable = lib.mkForce false;
-    services.rex.enable = lib.mkForce false;
+  home-manager.users.${common.username} = {options, ...}: {
+    services =
+      {amp-runners.enable = lib.mkForce false;}
+      # Not every host imports the Rex module.
+      // lib.optionalAttrs (options.services ? rex) {rex.enable = lib.mkForce false;};
   };
 }

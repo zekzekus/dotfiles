@@ -3,7 +3,8 @@
 # SOFTWARE=1 disables VirGL; INSTALLER=1 and MEDIA=1 attach the installer ISO
 # and the prepared read-only media; SSH=1 forwards 127.0.0.1:2222 to the guest;
 # UBUNTU=1 creates a running Ubuntu server to convert; REPLACES=old creates
-# different hardware that takes over the identity of lab `old`; REV picks the commit `lab-prepare` exports.
+# different hardware that takes over the identity of lab `old`; ADDS=old creates
+# a second host, nixos2, authorized by it; REV picks the commit `lab-prepare` exports.
 .PHONY: lab-check lab-new lab-prepare lab-online lab-desktop lab-boot lab-destroy lab-removal-check
 
 LAB_RUN = nix run --impure $(FLAKE)\#lab --
@@ -12,7 +13,7 @@ lab-check:
 	@$(LAB_RUN) check
 
 lab-new:
-	@$(LAB_RUN) new "$(LAB)" $(if $(filter 1,$(SOFTWARE)),--software) $(if $(filter 1,$(UBUNTU)),--ubuntu) $(if $(REPLACES),--replaces "$(REPLACES)")
+	@$(LAB_RUN) new "$(LAB)" $(if $(filter 1,$(SOFTWARE)),--software) $(if $(filter 1,$(UBUNTU)),--ubuntu) $(if $(REPLACES),--replaces "$(REPLACES)") $(if $(ADDS),--adds "$(ADDS)")
 
 lab-prepare:
 	@$(LAB_RUN) prepare "$(LAB)" $(if $(REV),"$(REV)")

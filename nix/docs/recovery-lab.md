@@ -22,7 +22,7 @@ path, block device or SSH destination.
 | Command | Effect |
 | --- | --- |
 | `make lab-check` | Read-only preflight: KVM access, CPU, RAM, disk headroom, display, OpenGL and whether the installer ISO still needs downloading or building. |
-| `make lab-new LAB=local` | Create the lab with a blank 128 GiB sparse disk and fresh UEFI variables, then open a QEMU window on the installer. `UBUNTU=1` instead creates a pinned Ubuntu server to convert and does not start it. `REPLACES=old` creates different hardware that takes over the identity of the prepared lab `old`. |
+| `make lab-new LAB=local` | Create the lab with a blank 128 GiB sparse disk and fresh UEFI variables, then open a QEMU window on the installer. `UBUNTU=1` instead creates a pinned Ubuntu server to convert and does not start it. `REPLACES=old` creates different hardware that takes over the identity of the prepared lab `old`; `ADDS=old` creates a second host beside it. |
 | `make lab-prepare LAB=local` | With the guest off: export a revision into an isolated guest snapshot, build its recovery and desktop systems on this host and write the lab's read-only media disk. `REV=<commit>` picks the revision; the default is Git `HEAD`, the parent of a jj working copy. |
 | `make lab-online LAB=local LOGIN=nixos` | While it runs, give a guest booted with `SSH=1` a filtered web proxy to the package hosts. |
 | `make lab-desktop LAB=local` | With the prepared guest off: package its desktop cache and separate synthetic key disk. Does not rotate the identity. |
@@ -196,6 +196,22 @@ make lab-desktop LAB=spare
 Install and bootstrap `spare` as above. Its disk is
 `/dev/disk/by-id/nvme-QEMU_NVMe_Ctrl_nixlab-...`. Bootstrap must accept the old
 key and decrypt the unchanged files.
+
+## Rehearse adding a second host
+
+`ADDS` creates a guest for a new host, `nixos2`, beside the prepared lab `local`,
+which stays untouched:
+
+```nu
+make lab-new LAB=second ADDS=local   # then power the guest off
+make lab-prepare LAB=second
+make lab-desktop LAB=second
+```
+
+`lab-prepare` follows [Adding a Host](adding-hosts.md) inside the snapshot: it
+copies `example-nixos`, declares `nixos2`, generates its own age key and uses the
+first lab's key to authorize it for `ssh-config` and `aws.yaml` only. Install and
+bootstrap as above with `HOST=nixos2`. Afterwards boot both labs, one at a time.
 
 ## What the guest snapshot changes
 

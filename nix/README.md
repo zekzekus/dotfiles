@@ -20,7 +20,8 @@ existing host identity and restore its backups instead.
 
 ### Local recovery install (disposable guests only)
 
-**Do not use this on physical hardware before a separate review.** Follow the
+**Do not use this on physical hardware before a separate review** of the
+[untested paths](#untested-recovery-paths). Follow the
 normal sequence below for existing machines. The recovery route requires a
 clean reviewed Git checkout and the UEFI NixOS live installer. Keep `/mnt` free.
 
@@ -112,14 +113,32 @@ make install HOST=nixos REMOTE=nixos@192.0.2.10 HOST_KEY=SHA256:... DISK=/dev/di
   bootstrap session open and enroll Tailscale from it, or use the console.
 
 Only that conversion needs an image built for x86_64 Linux, so a Mac needs a
-Linux builder for it. The live installer route does not. Running these commands
-from a Mac is untested.
+Linux builder for it. The live installer route does not.
 
 Cloud servers are not supported yet. A future AWS conversion needs an x86_64
 instance type booted in UEFI mode, a root volume whose stable ID is known (EBS
 volumes appear as `nvme-Amazon_Elastic_Block_Store_vol...`) and a way back in
 after the reboot: `ADMIN_KEY` plus a security group allowing SSH, or the serial
 console. `HOST=nixos` is a desktop, so a server also needs its own host first.
+
+#### Untested recovery paths
+
+The console and SSH installs, `make bootstrap`, a hardware replacement and a
+second host have passed in [lab VMs](docs/recovery-lab.md). Treat the following
+as unproven, and remove each entry once it passes:
+
+- Recovery with no other computer: cloning this repository from GitHub inside a
+  stock NixOS installer and installing from there.
+- `make bootstrap` over the network. Lab desktops came from an offline cache.
+  Expect a large download, with some applications fetched from their vendors or
+  built locally because no public cache has them.
+- Converting another Linux with the current `scripts/install-remote`. The Ubuntu
+  conversion passed before its SSH login and host-key checks last changed.
+- Running the SSH install from a Mac.
+- `AGE_KEY=1password` with a real account. Keep another independent backup of
+  the age key until this works.
+- Physical hardware, including graphics, firmware and peripherals. The only disk
+  layout is unencrypted; decide on encryption first.
 
 ## 1. Choose the target and prepare the OS
 
