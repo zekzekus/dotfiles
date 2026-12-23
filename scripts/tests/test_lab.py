@@ -58,6 +58,7 @@ class LabTest(unittest.TestCase):
     def test_refuses_paths_devices_and_ssh_targets_without_side_effects(self):
         for args in (["new", "/dev/sda"], ["new", "../escape"], ["new", "zekus@nixos"],
                      ["new", "Local"], ["new", "local", "--installer"],
+                     ["boot", "local", "--ubuntu"], ["new", "local", "--ssh"],
                      ["boot", "local", "/dev/nvme0n1"], ["boot", "local", "--ssh=root@host"],
                      ["destroy", "local", "extra"], ["new"]):
             with self.subTest(args=args):
@@ -86,6 +87,12 @@ class LabTest(unittest.TestCase):
         self.assertIn(f"serial={serial}", joined)
         self.assertEqual((lab / "OVMF_VARS.fd").read_text(), "pristine")
         self.assertTrue(os.access(lab / "OVMF_VARS.fd", os.W_OK))
+
+        self.lab("boot", "local", "--ssh")
+        args = self.qemu_args()
+        self.assertNotIn("-nic", args)
+        self.assertEqual([args[i + 1] for i, arg in enumerate(args) if arg == "-netdev"],
+                         ["user,id=net0,restrict=on,hostfwd=tcp:127.0.0.1:2222-:22"])
 
         self.lab("new", "remote")
         self.qemu_args()

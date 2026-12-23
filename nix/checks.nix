@@ -70,13 +70,13 @@ in {
         '';
       install-plan =
         pkgs.runCommand "check-install-plan" {
-          nativeBuildInputs = with pkgs; [bash python3 jq gnumake shellcheck];
+          nativeBuildInputs = with pkgs; [bash python3 jq gnumake openssh shellcheck];
         } ''
           cd ${pkgs.lib.fileset.toSource {
             root = ./..;
-            fileset = pkgs.lib.fileset.unions [../Makefile ../scripts/install-plan ../scripts/install ../scripts/tests/test_install_plan.py];
+            fileset = pkgs.lib.fileset.unions [../Makefile ../scripts/install-plan ../scripts/install ../scripts/install-remote ../scripts/tests/test_install_plan.py];
           }}
-          shellcheck scripts/install-plan scripts/install
+          shellcheck scripts/install-plan scripts/install scripts/install-remote
           python3 -B -m unittest discover -s scripts/tests -p test_install_plan.py -v
           touch $out
         '';

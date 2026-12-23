@@ -78,6 +78,12 @@
       url = "github:nix-community/disko";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+
+    # Module only: the installer for remote machines builds from our nixpkgs.
+    nixos-images = {
+      url = "github:nix-community/nixos-images";
+      flake = false;
+    };
   };
 
   outputs = {
@@ -97,6 +103,7 @@
     practicalli-clojure-cli-config,
     nix-flatpak,
     disko,
+    nixos-images,
     ...
   }: let
     overlays = [
@@ -289,7 +296,12 @@
         nixpkgs.lib.nameValuePair "eval-${name}" (mkEvalCheck system name drv))
       examplePackages);
     packages = {
-      x86_64-linux = {inherit (examplePackages) example-nixos example-headless;} // lab.packages;
+      x86_64-linux =
+        {
+          inherit (examplePackages) example-nixos example-headless;
+          remote-installer = import ./nix/provision/remote-installer.nix {inherit nixpkgs nixos-images;};
+        }
+        // lab.packages;
       aarch64-darwin = {inherit (examplePackages) example-darwin;};
     };
     inherit (ci) formatter devShells;

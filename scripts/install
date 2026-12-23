@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Local live installer. Never switch the running system or destroy a layout.
+# Runs in the live installer, from its console or through install-remote. Never
+# switches the running system. Only ERASE=1 may destroy an existing layout.
 set -euo pipefail
 shopt -s inherit_errexit
 
@@ -7,11 +8,12 @@ die() { echo "install: $*" >&2; exit 1; }
 
 action=${1:-} host=${2:-}
 [[ $action == install || $action == install-finish ]] || die 'Use make install or make install-finish.'
-[[ -z ${INSTALL_REMOTE:-} ]] || die 'Remote installation is not supported.'
+[[ -z ${INSTALL_REMOTE:-} ]] || die 'Use make install for a remote machine.'
 [[ $host =~ ^[a-z][a-z0-9-]{0,62}$ ]] || die 'Select an explicit HOST=<name>.'
+[[ ${INSTALL_ERASE:-} =~ ^1?$ ]] || die 'ERASE accepts only 1.'
 [[ -f nix/hosts/$host/disk-config.nix ]] || die "No disko storage declared for $host."
-[[ -e /etc/NIXOS && -d /sys/firmware/efi && $(findmnt -nro FSTYPE -M /) == tmpfs &&
-   $(findmnt -nro FSTYPE -M /iso) == iso9660 ]] || die 'Boot the NixOS live installer in UEFI mode.'
+[[ -e /etc/NIXOS && -d /sys/firmware/efi && $(findmnt -nro FSTYPE -M /) == tmpfs ]] || die 'Boot the NixOS live installer in UEFI mode.'
+grep -Eq '^VARIANT_ID="?installer"?$' /etc/os-release || die 'Boot the NixOS live installer in UEFI mode.'
 [[ -t 0 && -t 1 ]] || die 'Use an interactive console.'
 for tool in git nix jq lsblk wipefs nixos-generate-config nixos-install nixos-enter sudo; do
   command -v "$tool" >/dev/null || die "Missing tool: $tool"
@@ -46,23 +48,41 @@ device=$("${nix[@]}" eval --impure --no-update-lock-file --raw "$config" --apply
 system=$(readlink -e "$work/system")
 
 # Re-read the whole inventory after confirmation. A by-id link can be retargeted,
-# and lsblk alone can miss signatures that udev has not discovered yet.
-blank_disk() {
-  local path iso parents mounts signatures
+# and lsblk alone can miss signatures that udev has not discovered yet. With
+# "erase", accept plain unused partitions, but no member of a volume group,
+# array or pool: wiping one could destroy data on another disk.
+target_disk() {
+  local mode=$1 path iso parents mounts signatures
   path=$(readlink -e "$device")
-  iso=$(findmnt -nro SOURCE -M /iso)
-  parents=$(lsblk -snrpo NAME "$iso")
-  [[ -n $parents && $'\n'$parents$'\n' != *$'\n'"$path"$'\n'* ]] || die 'Refusing installer medium.'
+  if iso=$(findmnt -nro SOURCE -M /iso); then
+    parents=$(lsblk -snrpo NAME "$iso")
+    [[ -n $parents && $'\n'$parents$'\n' != *$'\n'"$path"$'\n'* ]] || die 'Refusing installer medium.'
+  fi
   mounts=$(findmnt -nro TARGET)
   [[ ! -L /mnt && ! $mounts =~ (^|[[:space:]])/mnt(/|[[:space:]]|$) ]] || die 'Keep /mnt free for installation.'
-  signatures=$(sudo -n wipefs --no-act --noheadings --output TYPE "$device")
-  [[ -z $signatures ]] || die 'Target has disk signatures.'
-  lsblk -Jb -o NAME,PATH,MAJ:MIN,TYPE,SIZE,SERIAL,RO,MOUNTPOINTS | jq -ec --arg path "$path" '
+  signatures=$(lsblk -nrpo NAME "$path" | while read -r part; do sudo -n wipefs --no-act --noheadings --output TYPE "$part"; done)
+  if [[ $mode == erase ]]; then
+    [[ ! $signatures =~ LVM2_member|_raid_member|zfs_member ]] || die 'Target belongs to an LVM, RAID or ZFS set. Remove it from that set first.'
+  else
+    [[ -z $signatures ]] || die 'Target has disk signatures.'
+  fi
+  lsblk -Jb -o NAME,PATH,MAJ:MIN,TYPE,SIZE,SERIAL,RO,FSTYPE,MOUNTPOINTS | jq -ec --arg path "$path" --arg mode "$mode" '
     .blockdevices as $all | $all[] | select(.path == $path) |
     select(.type == "disk" and .ro == false and .size >= 17179869184 and
-      (.serial | strings | test("\\S")) and (.children // [] | length == 0) and
-      (.mountpoints | all(. == null))) | .serial as $serial |
-    select([$all[] | select(.serial == $serial)] | length == 1)' || die 'Need a unique, unused, writable disk of at least 16 GiB.'
+      (.serial | strings | test("\\S")) and (.mountpoints | all(. == null)) and
+      (.children // [] | ($mode == "erase" or length == 0) and
+        all(.type == "part" and (.children // [] | length == 0) and (.mountpoints | all(. == null))))) |
+    .serial as $serial | select([$all[] | select(.serial == $serial)] | length == 1)' ||
+    die 'Need a unique, unused, writable disk of at least 16 GiB.'
+}
+
+# disko reuses a filesystem it finds, so leave no old signature behind.
+wipe_disk() {
+  local part
+  lsblk -nrpo NAME,TYPE "$(readlink -e "$device")" | sed -n 's/ part$//p' | while read -r part; do sudo -n wipefs --all --quiet "$part"; done
+  sudo -n wipefs --all --quiet "$device"
+  sudo -n udevadm settle
+  target_disk blank >/dev/null
 }
 
 check_mounts() {
@@ -76,14 +96,20 @@ check_mounts() {
 if [[ $action == install ]]; then
   "${nix[@]}" build --impure --no-update-lock-file -o "$work/layout" "$config.system.build.formatMount"
   sudo -v
-  before=$(blank_disk)
-  echo "Unencrypted installation on $before"
+  mode=$([[ -n ${INSTALL_ERASE:-} ]] && echo erase || echo blank)
+  before=$(target_disk "$mode")
+  echo "Unencrypted installation on:"
+  lsblk -o NAME,SIZE,SERIAL,FSTYPE,LABEL "$device"
+  [[ $mode == blank ]] || echo "ERASE=1: everything listed above will be destroyed."
   read -r -p "Type the full disk ID to format $device: " answer
   [[ $answer == "$device" ]] || die 'Confirmation did not match. Nothing formatted.'
-  after=$(blank_disk)
+  after=$(target_disk "$mode")
   [[ $before == "$after" ]] || die 'Disk identity changed. Nothing formatted.'
+  [[ $mode == blank ]] || wipe_disk
   sudo -n "$work/layout/bin/disko-format-mount"
   check_mounts
+  leftover=$(sudo find /mnt -mindepth 1 ! -path /mnt/boot ! -path /mnt/lost+found -print -quit)
+  [[ -z $leftover ]] || die "Expected empty filesystems, found $leftover."
   sudo nixos-install --root /mnt --system "$system" --no-root-passwd --no-channel-copy
   printf '%s\n' "$revision $tree $system" | sudo tee /mnt/var/lib/recovery-install >/dev/null
 fi

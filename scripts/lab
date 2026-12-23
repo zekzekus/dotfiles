@@ -1,20 +1,22 @@
 #!/usr/bin/env bash
 # Disposable QEMU/KVM guests for the NixOS recovery lab. Runs as the invoking
-# user, never root. Guests get no network, no host files and no passthrough.
+# user, never root. Guests get no network, no host files and no passthrough;
+# --ssh adds one loopback port into the guest and still no way out of it.
 # Run through `nix run .#lab` (see Makefile), which pins QEMU, OVMF and the
-# installer; LAB_OVMF_CODE, LAB_OVMF_VARS and LAB_INSTALLER_DRV come from there.
+# installer; the LAB_* variables come from there.
 set -euo pipefail
 
 CPUS=4
 MEMORY_GIB=12
 DISK_GIB=128
+SSH_PORT=2222
 STATE_ROOT="${XDG_STATE_HOME:-$HOME/.local/state}/nixos-lab"
 
 usage() {
   cat >&2 <<'EOF'
 Usage: lab check
-       lab new NAME [--software]
-       lab boot NAME [--installer] [--media] [--desktop] [--key] [--software]
+       lab new NAME [--ubuntu] [--software]
+       lab boot NAME [--installer] [--media] [--desktop] [--key] [--ssh] [--software]
        lab prepare NAME [REV]
        lab desktop NAME
        lab removal-check [REV]
@@ -26,6 +28,8 @@ hyphens. Guests never receive paths, block devices or SSH destinations.
   --media      attach the lab's prepared read-only media disk
   --desktop    attach the offline desktop cache written by 'desktop'
   --key        attach the disposable identity disk to the installed guest
+  --ssh        forward 127.0.0.1:2222 to the guest's SSH server, nothing else
+  --ubuntu     start from a running Ubuntu server instead of a blank disk
   --software   plain virtio-vga without VirGL (rendering diagnostics)
 prepare exports REV (default HEAD) of the checkout in the current directory
 into an isolated guest snapshot, builds it and writes the media disk.
@@ -87,8 +91,8 @@ installer_iso() {
 }
 
 run_guest() {
-  local name=$1 dir=$2 installer=$3 software=$4 serial iso image
-  shift 4
+  local name=$1 dir=$2 installer=$3 software=$4 ssh=$5 serial iso image
+  shift 5
   is_running "$dir" && die "lab '$name' is already running"
   local extra=()
   if [[ -e $dir/keep.img || -L $dir/keep.img ]]; then
@@ -102,20 +106,33 @@ run_guest() {
     extra+=(-drive "if=none,id=$image,format=raw,readonly=on,file=$dir/$image.img"
       -device "virtio-blk-pci,drive=$image,serial=nixlab-$image")
   done
+  # After the Ubuntu disk is replaced the seed is inert; nothing else reads it.
+  if [[ -e $dir/seed.iso ]]; then
+    [[ -f $dir/seed.iso && ! -L $dir/seed.iso ]] || die "invalid Ubuntu seed"
+    extra+=(-drive "if=none,id=seed,media=cdrom,readonly=on,format=raw,file=$dir/seed.iso"
+      -device "ide-cd,drive=seed,bus=ide.1")
+  fi
   serial=$(field "$dir" serial)
   local display=(-device virtio-vga-gl -display "gtk,gl=on")
   [[ $software == 1 ]] && display=(-device virtio-vga -display "gtk,gl=off")
+  local network=(-nic none) reach="network disabled"
+  if [[ $ssh == 1 ]]; then
+    # restrict=on drops everything the guest sends except replies on this port.
+    network=(-netdev "user,id=net0,restrict=on,hostfwd=tcp:127.0.0.1:$SSH_PORT-:22"
+      -device "virtio-net-pci,netdev=net0")
+    reach="SSH from 127.0.0.1:$SSH_PORT only"
+  fi
   local media=()
   if [[ $installer == 1 ]]; then
     iso=$(installer_iso "$dir")
     media=(-drive "if=none,id=cd0,media=cdrom,readonly=on,format=raw,file=$iso"
       -device "ide-cd,drive=cd0,bus=ide.0,bootindex=0")
   fi
-  echo "Starting lab '$name' (disk serial $serial, network disabled, serial log $dir/serial.log)"
+  echo "Starting lab '$name' (disk serial $serial, $reach, serial log $dir/serial.log)"
   flock --nonblock --conflict-exit-code 75 "$dir/lock" \
     qemu-system-x86_64 \
     -name "nixos-lab:$name" \
-    -nodefaults -no-user-config -nic none \
+    -nodefaults -no-user-config "${network[@]}" \
     -sandbox on,obsolete=deny,elevateprivileges=deny,spawn=deny,resourcecontrol=deny \
     -machine q35,accel=kvm -cpu host,svm=off,vmx=off -smp "$CPUS" -m "${MEMORY_GIB}G" \
     -drive "if=pflash,format=raw,unit=0,readonly=on,file=$LAB_OVMF_CODE" \
@@ -152,7 +169,7 @@ cmd_check() {
   else report FAIL "no WAYLAND_DISPLAY or DISPLAY; run from your desktop session"; fi
   if [[ -e /run/opengl-driver ]]; then report ok "host OpenGL driver present for VirGL (--software disables it)"
   else report warn "no /run/opengl-driver; use --software"; fi
-  report ok "network: guests start offline (no NIC); no SSH forwarding"
+  report ok "network: guests start offline (no NIC); --ssh forwards only 127.0.0.1:$SSH_PORT into the guest"
 
   out=$(nix-store --query --outputs "$LAB_INSTALLER_DRV")
   if [[ -e $out ]]; then
@@ -174,8 +191,30 @@ cmd_check() {
   return "$failed"
 }
 
+# A cloud image on the lab disk, with a login and an SSH identity that exist
+# only in this lab. cloud-init reads them from a CD-ROM on every boot.
+seed_ubuntu() {
+  local dir=$1 seed=$1/seed.d image
+  echo "Realising the pinned Ubuntu server image (first use downloads it)..."
+  nix-store --realise "$LAB_UBUNTU_DRV" --add-root "$dir/ubuntu" >/dev/null
+  image=$(readlink -e "$dir/ubuntu")
+  qemu-img convert -f qcow2 -O qcow2 "$image" "$dir/disk.qcow2"
+  qemu-img resize -q "$dir/disk.qcow2" "${DISK_GIB}G"
+  ssh-keygen -q -t ed25519 -N "" -C lab-host -f "$dir/ssh/host"
+  mkdir -m 0700 "$seed"
+  printf 'instance-id: %s\nlocal-hostname: lab-ubuntu\n' "$(field "$dir" serial)" >"$seed/meta-data"
+  {
+    printf '#cloud-config\nssh_pwauth: false\nssh_authorized_keys:\n  - %s\n' "$(<"$dir/ssh/id_ed25519.pub")"
+    printf 'ssh_deletekeys: true\nssh_genkeytypes: []\nssh_keys:\n  ed25519_private: |\n'
+    sed 's/^/    /' "$dir/ssh/host"
+    printf '  ed25519_public: %s\n' "$(<"$dir/ssh/host.pub")"
+  } >"$seed/user-data"
+  xorriso -as mkisofs -quiet -V cidata -J -r -o "$dir/seed.iso" "$seed"
+  rm -rf --one-file-system -- "$seed"
+}
+
 cmd_new() {
-  local name=$1 software=$2 dir serial
+  local name=$1 software=$2 ubuntu=$3 dir serial
   dir=$(lab_dir "$name")
   mkdir -p "${STATE_ROOT%/*}"
   [[ -e $STATE_ROOT || -L $STATE_ROOT ]] || mkdir -m 0700 "$STATE_ROOT"
@@ -183,12 +222,23 @@ cmd_new() {
   [[ ! -e $dir && ! -L $dir ]] || die "lab '$name' already exists at $dir; use 'boot' or 'destroy'"
   mkdir -m 0700 "$dir"
   serial="nixlab-$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')"
-  qemu-img create -q -f qcow2 "$dir/disk.qcow2" "${DISK_GIB}G"
+  mkdir -m 0700 "$dir/ssh"
+  ssh-keygen -q -t ed25519 -N "" -C "lab-$name" -f "$dir/ssh/id_ed25519"
   install -m 0600 "$LAB_OVMF_VARS" "$dir/OVMF_VARS.fd"
   # Written last: a directory without lab.env is not a lab and destroy refuses it.
-  printf 'name=%s\nserial=%s\ncreated=%s\n' "$name" "$serial" "$(date -u +%FT%TZ)" >"$dir/lab.env"
+  printf 'name=%s\nserial=%s\ncreated=%s\n' "$name" "$serial" "$(date -u +%FT%TZ)" >"$dir/lab.env.new"
+  if [[ $ubuntu == 1 ]]; then
+    mv "$dir/lab.env.new" "$dir/lab.env"
+    seed_ubuntu "$dir"
+    echo "Created lab '$name' at $dir with Ubuntu on a ${DISK_GIB} GiB sparse disk"
+    echo "SSH identity: $(ssh-keygen -lf "$dir/ssh/host.pub" | cut -d" " -f2)"
+    echo "Run 'prepare', then 'boot --media --ssh'."
+    return
+  fi
+  qemu-img create -q -f qcow2 "$dir/disk.qcow2" "${DISK_GIB}G"
+  mv "$dir/lab.env.new" "$dir/lab.env"
   echo "Created lab '$name' at $dir with a blank ${DISK_GIB} GiB sparse disk"
-  run_guest "$name" "$dir" 1 "$software"
+  run_guest "$name" "$dir" 1 "$software" 0
 }
 
 # Synthetic plaintext with the same keys as a production secret. sops keeps
@@ -299,6 +349,7 @@ cmd_prepare() {
   nix flake archive --to "file://$stage/cache?compression=zstd" "$flake"
   tar -C "$snap" -cf "$stage/dotfiles.tar" checkout
   printf '%s\n' "$recovery" >"$stage/recovery"
+  [[ ! -f $dir/ssh/id_ed25519.pub ]] || install -m 0444 "$dir/ssh/id_ed25519.pub" "$stage/authorized_key"
   cat >"$stage/import" <<EOF
 #!/bin/sh
 # Lab transport only: import the prepared closure, inputs and checkout from
@@ -308,8 +359,13 @@ media=\$(dirname "\$(readlink -f "\$0")")
 sudo nix --extra-experimental-features nix-command copy --all --no-check-sigs --from "file://\$media/cache"
 nix-env -i $LAB_GUEST_TOOLS
 rm -rf "\$HOME/dotfiles"
-tar -xf "\$media/dotfiles.tar" -C "\$HOME"
+tar --no-same-owner -xf "\$media/dotfiles.tar" -C "\$HOME"
 mv "\$HOME/checkout" "\$HOME/dotfiles"
+if [ -f "\$media/authorized_key" ]; then
+  mkdir -p -m 0700 "\$HOME/.ssh"
+  cat "\$media/authorized_key" >>"\$HOME/.ssh/authorized_keys"
+  echo "SSH identity: \$(ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub | cut -d' ' -f2)"
+fi
 echo "Checkout ready at ~/dotfiles (\$(git -C "\$HOME/dotfiles" log -1 --format=%s))"
 EOF
   chmod 0555 "$stage/import"
@@ -426,17 +482,20 @@ cmd_removal_check() {
     die "removal check: production outputs changed when the lab was removed"
   fi
   local recipes
-  recipes=$(make -s -C "$bare" -n install-plan install install-finish bootstrap HOST=nixos)
+  recipes=$(make -s -C "$bare" -n install-plan install install-finish bootstrap HOST=nixos
+    make -s -C "$bare" -n install-plan install install-finish HOST=nixos REMOTE=root@invalid)
+  [[ $(grep -c 'scripts/install-remote "install' <<<"$recipes") == 3 ]] || die 'removal check: missing remote install recipe'
   [[ $recipes == *'scripts/bootstrap '* ]] || die 'removal check: missing bootstrap recipe'
   [[ $recipes == *'scripts/install-plan --host '* && $recipes == *'scripts/install "install" '* &&
     $recipes == *'scripts/install "install-finish" '* ]] || die "removal check: missing local install recipe"
   bash -n "$bare/scripts/install-plan"
   bash -n "$bare/scripts/install"
+  bash -n "$bare/scripts/install-remote"
   bash -n "$bare/scripts/bootstrap"
   bash -n "$bare/scripts/restore-age"
   test -f "$bare/nix/provision/install-target.nix"
   echo "Removal check passed for $commit: NixOS, recovery, Home Manager, Darwin,"
-  echo "example and setup outputs are identical without the lab; local install targets remain."
+  echo "example and setup outputs are identical without the lab; install targets remain."
 }
 
 cmd_destroy() {
@@ -468,18 +527,20 @@ new | boot)
   name=$1
   shift
   check_name "$name"
-  installer=0 software=0 images=()
+  installer=0 software=0 ssh=0 ubuntu=0 images=()
   for arg in "$@"; do
     case $arg in
     --software) software=1 ;;
+    --ubuntu) [[ $command == new ]] || usage; ubuntu=1 ;;
+    --ssh) [[ $command == boot ]] || usage; ssh=1 ;;
     --installer) [[ $command == boot ]] || usage; installer=1 ;;
     --media | --desktop | --key) [[ $command == boot ]] || usage; images+=("${arg#--}") ;;
     *) die "unknown argument '$arg' (the launcher takes no paths, devices or SSH targets)" ;;
     esac
   done
-  if [[ $command == new ]]; then cmd_new "$name" "$software"; else
+  if [[ $command == new ]]; then cmd_new "$name" "$software" "$ubuntu"; else
     dir=$(existing_lab "$name")
-    run_guest "$name" "$dir" "$installer" "$software" "${images[@]}"
+    run_guest "$name" "$dir" "$installer" "$software" "$ssh" "${images[@]}"
   fi
   ;;
 desktop)

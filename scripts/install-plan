@@ -40,8 +40,18 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-if [[ -n ${INSTALL_REMOTE:-} ]]; then
-  error "Remote installation is not supported. Refusing to select a local disk."
+# install-remote names a command that runs its arguments on the target machine.
+# Only the target's hardware is read through it; evaluation stays local.
+on_target() {
+  if [[ -n ${INSTALL_TARGET:-} ]]; then "$INSTALL_TARGET" "$@"; else "$@"; fi
+}
+
+if [[ -n ${INSTALL_REMOTE:-} && -z ${INSTALL_TARGET:-} ]]; then
+  error "Use make install-plan for a remote machine. Refusing to select a local disk."
+  finish
+fi
+if [[ ! ${INSTALL_ERASE:-} =~ ^1?$ ]]; then
+  error "ERASE accepts only 1."
   finish
 fi
 if [[ -z $host ]]; then
@@ -56,25 +66,34 @@ if [[ ! -f flake.nix || ! -f nix/hosts/$host/configuration.nix ]]; then
   error "No host '$host' in $PWD (expected nix/hosts/$host). Run from the dotfiles checkout."
   finish
 fi
-for tool in nix jq lsblk findmnt; do
+for tool in nix jq; do
   command -v "$tool" >/dev/null 2>&1 || error "Missing tool: $tool"
 done
+for tool in lsblk findmnt readlink; do
+  on_target sh -c "command -v $tool" >/dev/null || error "Missing tool on the target: $tool"
+done
 ((errors == 0)) || finish
-info "Host: $host (checkout $PWD)"
+info "Host: $host (checkout $PWD)${INSTALL_REMOTE:+ on $INSTALL_REMOTE}"
 
-# Where this command runs. A live installer serves its root from RAM and its
-# medium at /iso; that medium is never an installation target.
-installer_disk=
-if [[ -e /etc/NIXOS ]] && findmnt -n /iso >/dev/null 2>&1; then
-  source_dev=$(findmnt -no SOURCE /iso)
-  installer_disk=$(lsblk -no PKNAME "$source_dev" 2>/dev/null | head -1)
-  [[ -n $installer_disk ]] || installer_disk=$(basename "$source_dev")
-  ok "Environment: NixOS live installer (medium /dev/$installer_disk)"
+# A live installer serves its root from RAM. The medium it booted from, if any,
+# is mounted at /iso and is never an installation target.
+installer_disk='' installer=''
+if on_target grep -Eq '^VARIANT_ID="?installer"?$' /etc/os-release 2>/dev/null; then
+  installer=1
+  if source_dev=$(on_target findmnt -no SOURCE /iso 2>/dev/null); then
+    installer_disk=$(on_target lsblk -no PKNAME "$source_dev" 2>/dev/null | head -1)
+    [[ -n $installer_disk ]] || installer_disk=$(basename "$source_dev")
+    ok "Environment: NixOS live installer (medium /dev/$installer_disk)"
+  else
+    ok "Environment: NixOS installer running from memory"
+  fi
+elif [[ -n ${INSTALL_TARGET:-} ]]; then
+  open "Environment: another system. make install first restarts this machine into an in-memory installer."
 else
   open "Environment: not a live installer. Installing requires booting the NixOS installer; this preview only reads."
 fi
 
-if [[ -d /sys/firmware/efi ]]; then boot_mode=UEFI; else boot_mode=BIOS; fi
+if on_target test -d /sys/firmware/efi; then boot_mode=UEFI; else boot_mode=BIOS; fi
 info "Boot mode: $boot_mode"
 
 # The storage layout comes from the same recovery output an install writes.
@@ -110,7 +129,7 @@ if jq -e '[.[].partitions[] | select(.type == "EF00")] | length > 0' <<<"$layout
   error "The layout has an EFI system partition but the machine booted in BIOS mode. Boot the installer in UEFI mode."
 fi
 
-disks=$(lsblk -J -d -e 7 -o NAME,TYPE,SIZE,MODEL,SERIAL,RO,TRAN)
+disks=$(on_target lsblk -J -d -e 7 -o NAME,TYPE,SIZE,MODEL,SERIAL,RO,TRAN)
 targets=()
 while IFS=$'\x1f' read -r key device; do
   echo
@@ -119,14 +138,12 @@ while IFS=$'\x1f' read -r key device; do
     error "Target must be a stable /dev/disk/by-id path, not '$device'."
     continue
   fi
-  if [[ ! -e $device ]]; then
+  if ! on_target test -e "$device"; then
     error "Target $device is not attached (wrong or missing disk serial). Attached IDs:"
-    for id in /dev/disk/by-id/*; do
-      if [[ -e $id && ! $id =~ -part[0-9]+$ ]]; then printf '        %s\n' "${id##*/}"; fi
-    done
+    on_target sh -c 'ls /dev/disk/by-id 2>/dev/null || true' | sed -E '/-part[0-9]+$/d; s/^/        /'
     continue
   fi
-  name=$(basename "$(readlink -f "$device")")
+  name=$(basename "$(on_target readlink -f "$device")")
   row=$(jq -c --arg n "$name" '.blockdevices[] | select(.name == $n)' <<<"$disks")
   if [[ $name == "$installer_disk" ]]; then
     error "$device is the installer medium (/dev/$name)."
@@ -145,15 +162,24 @@ while IFS=$'\x1f' read -r key device; do
     error "Serial $serial is ambiguous: more than one attached disk reports it."
   fi
   [[ $(jq -r .ro <<<"$row") != true ]] || error "/dev/$name is read-only."
-  mounted=$(lsblk -nr -o MOUNTPOINTS "/dev/$name" | sed '/^$/d')
+  mounted=$(on_target lsblk -nr -o MOUNTPOINTS "/dev/$name" | sed '/^$/d')
   if [[ -n $mounted ]]; then
-    error "/dev/$name has mounted filesystems or active swap: $(tr '\n' ' ' <<<"$mounted")"
+    in_use="/dev/$name has mounted filesystems or active swap: $(tr '\n' ' ' <<<"$mounted")"
+    # Another system releases its disk when it restarts into the installer.
+    if [[ -n ${INSTALL_TARGET:-} && -z $installer ]]; then open "$in_use"; else error "$in_use"; fi
   fi
-  existing=$(lsblk -nr -o NAME,FSTYPE,LABEL,SIZE "/dev/$name" | tail -n +2)
-  signatures=$(lsblk -ndr -o FSTYPE,PTTYPE "/dev/$name" | tr -d ' ')
+  existing=$(on_target lsblk -nr -o NAME,FSTYPE,LABEL,SIZE "/dev/$name" | tail -n +2)
+  signatures=$(on_target lsblk -ndr -o FSTYPE,PTTYPE "/dev/$name" | tr -d ' ')
+  members=$(on_target lsblk -nr -o TYPE,FSTYPE "/dev/$name")
   if [[ -n $existing || -n $signatures ]]; then
-    error "Not a blank disk: /dev/$name has partitions, dependents or signatures."
-    lsblk -o NAME,FSTYPE,LABEL,SIZE "/dev/$name" | sed 's/^/        /'
+    if [[ -z ${INSTALL_ERASE:-} ]]; then
+      error "Not a blank disk: /dev/$name has partitions, dependents or signatures. ERASE=1 allows destroying them."
+    elif grep -Eqv '^(disk|part)( |$)' <<<"$members" || grep -Eq 'LVM2_member|_raid_member|zfs_member' <<<"$members"; then
+      error "/dev/$name is part of an LVM, RAID, ZFS or mapped device. Remove it from that set first."
+    else
+      info "ERASE /dev/$name and everything on it:"
+    fi
+    on_target lsblk -o NAME,FSTYPE,LABEL,SIZE "/dev/$name" | sed 's/^/        /'
   else
     info "ERASE /dev/$name (no partitions or filesystems detected)"
   fi

@@ -32,6 +32,8 @@ checkout, the UEFI NixOS live installer, and a host with the shared
    clone and builds `recoveryConfigurations.nixos` and disko before prompting.
    **Typing the full by-id path authorizes formatting.** Only use a known
    blank disk (at least 16 GiB). Signature checks cannot detect arbitrary data.
+   A disk with partitions or filesystems is refused unless you add `ERASE=1` to
+   the command. Disks in use, and members of LVM, RAID or ZFS sets, stay refused.
    The installer rechecks the disk, creates an unencrypted 1 GiB ESP, 8 GiB
    swap and ext4 root, then runs `nixos-install` without a root password.
 3. Set a disposable password for `zekus` at the console. If interrupted during
@@ -58,6 +60,34 @@ checkout, the UEFI NixOS live installer, and a host with the shared
    the desktop generation brings the accounts back locked.
 
 Never use a real vault or personal key in a rehearsal.
+
+#### Install over SSH
+
+Add `REMOTE=user@address[:port]` and `HOST_KEY=SHA256:...` to `install-plan`,
+`install` or `install-finish` to run steps 1-3 from another computer. Read the
+fingerprint on the machine itself, or from its provider's console, with
+`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`. Any other identity stops the
+command. The login needs an SSH key in your agent and root or passwordless sudo.
+
+```nu
+make install-plan HOST=nixos REMOTE=root@192.0.2.10 HOST_KEY=SHA256:... ERASE=1
+make install HOST=nixos REMOTE=root@192.0.2.10 HOST_KEY=SHA256:... ERASE=1
+```
+
+- On a NixOS live installer, `make install` asks for the disk ID and password in
+  your terminal, exactly as it does locally.
+- On any other x86_64 Linux booted in UEFI mode, such as a cloud server or a live
+  USB, the first `make install` only restarts the machine into an installer held
+  in memory (nixos-anywhere's kexec phase). It keeps the machine's SSH identity
+  and formats nothing. Run it again with `REMOTE=root@...` to install. If the
+  machine comes back as the old system, repeat the first command. Secure Boot
+  can block kexec, and the machine needs enough memory for the installer and
+  the recovery system; the rehearsal used 12 GiB.
+- Nothing reboots automatically after installation. The recovery system has
+  **no SSH server**, so have console access before you start.
+
+The installer image is x86_64 Linux. A Mac needs a Linux builder to build it;
+running these commands from a Mac is untested.
 
 ## 1. Choose the target and prepare the OS
 
