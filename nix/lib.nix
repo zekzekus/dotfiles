@@ -4,6 +4,7 @@
   sops-nix,
   nix-darwin,
   nix-homebrew,
+  disko,
   overlays,
   profileRegistry ? {},
   extraHomeSpecialArgs ? {},
@@ -149,7 +150,7 @@
   in
     nixpkgs.lib.nixosSystem {
       inherit system;
-      specialArgs = profileSystemSpecialArgs resolvedProfiles // systemSpecialArgs // {inherit common;};
+      specialArgs = profileSystemSpecialArgs resolvedProfiles // systemSpecialArgs // {inherit common disko;};
       modules =
         systemModules
         ++ profileSystemModules resolvedProfiles
@@ -158,6 +159,30 @@
           home-manager.nixosModules.home-manager
           (mkHmModule host)
         ];
+    };
+
+  # Minimal bootable administrator system for a NixOS host: the host's own
+  # hardware and storage (disk-config.nix when disko owns it) plus
+  # provision/recovery.nix, without the desktop, Home Manager or personal
+  # services. Installation writes this generation first; the full system
+  # follows once credentials are restored.
+  mkRecoverySystem = {
+    hostname,
+    system ? "x86_64-linux",
+    ...
+  }: let
+    hostDir = ./hosts/${hostname};
+    diskConfig = hostDir + "/disk-config.nix";
+  in
+    nixpkgs.lib.nixosSystem {
+      inherit system;
+      specialArgs = {
+        inherit disko;
+        common = mkCommon system // {inherit hostname;};
+      };
+      modules =
+        [(hostDir + "/hardware-configuration.nix") ./provision/recovery.nix]
+        ++ nixpkgs.lib.optional (builtins.pathExists diskConfig) diskConfig;
     };
 
   mkDarwinSystem = {
@@ -235,6 +260,7 @@ in {
   inherit
     mkCommon
     mkNixosSystem
+    mkRecoverySystem
     mkDarwinSystem
     mkHomeConfiguration
     ;

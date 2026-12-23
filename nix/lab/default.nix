@@ -15,31 +15,44 @@
     .system
     .build
     .isoImage;
-in {
-  inherit installer;
+
+  # Tools the stock installer lacks, carried to offline guests on lab media
+  # in place of `nix-shell -p gnumake`.
+  guestTools = pkgs.buildEnv {
+    name = "lab-guest-tools";
+    paths = [pkgs.gnumake];
+  };
 
   launcher = pkgs.writeShellApplication {
     name = "lab";
-    # nix-store comes from the host so it matches the installed daemon.
-    runtimeInputs = with pkgs; [qemu_kvm coreutils util-linux gnugrep gnused gawk];
+    # nix, nix-store and git come from the host so they match the installed
+    # daemon and the source checkout.
+    runtimeInputs = with pkgs; [qemu_kvm coreutils util-linux gnugrep gnused gawk gnutar gnumake diffutils e2fsprogs age sops];
     # The launcher realises the installer only when a guest needs it, so
     # `lab check` stays read-only and reports what would be downloaded.
     runtimeEnv = {
       LAB_OVMF_CODE = "${pkgs.OVMF.fd}/FV/OVMF_CODE.fd";
       LAB_OVMF_VARS = "${pkgs.OVMF.fd}/FV/OVMF_VARS.fd";
       LAB_INSTALLER_DRV = builtins.unsafeDiscardOutputDependency installer.drvPath;
+      LAB_GUEST_TEMPLATES = ./guest;
+      LAB_GUEST_TOOLS = guestTools;
     };
     text = builtins.readFile ../../scripts/lab;
   };
+in {
+  packages = {
+    lab = launcher;
+    lab-installer = installer;
+  };
 
   # Refusals and lifecycle with stubbed QEMU: no KVM, display or network.
-  check =
+  checks.lab =
     pkgs.runCommand "check-lab" {
-      nativeBuildInputs = with pkgs; [bash python3 coreutils util-linux gnugrep gnused gawk shellcheck];
+      nativeBuildInputs = with pkgs; [bash python3 coreutils util-linux gnugrep gnused gawk gnutar e2fsprogs git age sops shellcheck];
     } ''
       cd ${pkgs.lib.fileset.toSource {
         root = ../..;
-        fileset = pkgs.lib.fileset.unions [../../scripts/lab ../../scripts/tests/test_lab.py];
+        fileset = pkgs.lib.fileset.unions [../../scripts/lab ../../scripts/tests/test_lab.py ./guest];
       }}
       shellcheck scripts/lab
       python3 -B -m unittest discover -s scripts/tests -p test_lab.py -v

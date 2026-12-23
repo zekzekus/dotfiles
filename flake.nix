@@ -71,6 +71,13 @@
     };
 
     nix-flatpak.url = "github:gmodena/nix-flatpak?ref=latest";
+
+    # Declarative partitioning for hosts whose storage is installed from
+    # nix/provision (a host's disk-config.nix); existing UUID mounts are untouched.
+    disko = {
+      url = "github:nix-community/disko";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
   outputs = {
@@ -89,6 +96,7 @@
     hyprland,
     practicalli-clojure-cli-config,
     nix-flatpak,
+    disko,
     ...
   }: let
     overlays = [
@@ -124,13 +132,14 @@
         sops-nix
         nix-darwin
         nix-homebrew
+        disko
         overlays
         profileRegistry
         ;
       extraHomeSpecialArgs = {inherit hey-cli basecamp-cli delta-nix practicalli-clojure-cli-config;};
     };
 
-    inherit (lib) mkNixosSystem mkDarwinSystem mkHomeConfiguration;
+    inherit (lib) mkNixosSystem mkRecoverySystem mkDarwinSystem mkHomeConfiguration;
 
     # Disposable VM lab tooling; never part of `hosts` or `lib.setup`.
     lab = import ./nix/lab {inherit nixpkgs;};
@@ -194,6 +203,11 @@
       nixos = mkNixosSystem hosts.nixos;
     };
 
+    # The installable first generation of each NixOS host (nix/provision).
+    # A separate output so doctor and normal rebuilds never select it.
+    recoveryConfigurations =
+      builtins.mapAttrs (name: _: mkRecoverySystem hosts.${name}) nixosConfigurations;
+
     darwinConfigurations = {
       mac-machine = mkDarwinSystem hosts.mac-machine;
     };
@@ -217,32 +231,36 @@
       '';
 
     evalChecks = {
-      x86_64-linux = {
-        lab = lab.check;
-        eval-home-zekus-nixos =
-          mkEvalCheck "x86_64-linux" "home-zekus-nixos"
-          homeConfigurations."zekus@nixos".activationPackage;
-        eval-home-headless-linux =
-          mkEvalCheck "x86_64-linux" "home-headless-linux"
-          (mkHomeConfiguration {
-            hostname = "eval-headless";
-            system = "x86_64-linux";
-            profiles = [];
-          }).activationPackage;
-        eval-home-graphical-linux =
-          mkEvalCheck "x86_64-linux" "home-graphical-linux"
-          (mkHomeConfiguration {
-            hostname = "eval-graphical";
-            system = "x86_64-linux";
-            profiles = ["graphical"];
-          }).activationPackage;
-      };
+      x86_64-linux =
+        {
+          eval-recovery-nixos =
+            mkEvalCheck "x86_64-linux" "recovery-nixos"
+            recoveryConfigurations.nixos.config.system.build.toplevel;
+          eval-home-zekus-nixos =
+            mkEvalCheck "x86_64-linux" "home-zekus-nixos"
+            homeConfigurations."zekus@nixos".activationPackage;
+          eval-home-headless-linux =
+            mkEvalCheck "x86_64-linux" "home-headless-linux"
+            (mkHomeConfiguration {
+              hostname = "eval-headless";
+              system = "x86_64-linux";
+              profiles = [];
+            }).activationPackage;
+          eval-home-graphical-linux =
+            mkEvalCheck "x86_64-linux" "home-graphical-linux"
+            (mkHomeConfiguration {
+              hostname = "eval-graphical";
+              system = "x86_64-linux";
+              profiles = ["graphical"];
+            }).activationPackage;
+        }
+        // lab.checks;
       aarch64-darwin.eval-darwin-mac-machine =
         mkEvalCheck "aarch64-darwin" "darwin-mac-machine"
         darwinConfigurations.mac-machine.system;
     };
   in {
-    inherit nixosConfigurations darwinConfigurations homeConfigurations;
+    inherit nixosConfigurations recoveryConfigurations darwinConfigurations homeConfigurations;
 
     # Dependency-free setup facts. doctor imports outputs with unused inputs
     # left empty, so keep this projection independent of module/package eval.
@@ -271,11 +289,7 @@
         nixpkgs.lib.nameValuePair "eval-${name}" (mkEvalCheck system name drv))
       examplePackages);
     packages = {
-      x86_64-linux = {
-        inherit (examplePackages) example-nixos example-headless;
-        lab = lab.launcher;
-        lab-installer = lab.installer;
-      };
+      x86_64-linux = {inherit (examplePackages) example-nixos example-headless;} // lab.packages;
       aarch64-darwin = {inherit (examplePackages) example-darwin;};
     };
     inherit (ci) formatter devShells;

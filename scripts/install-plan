@@ -1,0 +1,176 @@
+#!/usr/bin/env bash
+# Read-only installation preview for an explicitly selected NixOS host.
+# Reports the boot mode, the exact disk the host's disko layout would erase,
+# every disk it would keep and choices still open. Never writes to a disk.
+# Exits 1 when installing with this plan would be unsafe or impossible.
+set -euo pipefail
+
+usage() {
+  echo "Usage: make install-plan HOST=<name>   (or: scripts/install-plan --host <name>)" >&2
+  exit 2
+}
+
+errors=0
+ok() { printf 'OK    %s\n' "$*"; }
+info() { printf 'INFO  %s\n' "$*"; }
+open() { printf 'OPEN  %s\n' "$*"; }
+error() {
+  printf 'ERROR %s\n' "$*"
+  errors=$((errors + 1))
+}
+finish() {
+  echo
+  if ((errors)); then
+    echo "$errors error(s): this plan cannot be installed. Nothing was written."
+    exit 1
+  fi
+  echo "Plan is consistent. Nothing was written; installation is a separate step."
+  exit 0
+}
+
+host=
+while [[ $# -gt 0 ]]; do
+  case $1 in
+  --host)
+    [[ $# -ge 2 ]] || usage
+    host=$2
+    shift 2
+    ;;
+  *) usage ;;
+  esac
+done
+
+if [[ -z $host ]]; then
+  error "No host selected. Name it explicitly: make install-plan HOST=<name>. The machine's current hostname is never used."
+  finish
+fi
+if [[ ! $host =~ ^[a-z][a-z0-9-]{0,62}$ ]]; then
+  error "Invalid host name '$host'."
+  finish
+fi
+if [[ ! -f flake.nix || ! -f nix/hosts/$host/configuration.nix ]]; then
+  error "No host '$host' in $PWD (expected nix/hosts/$host). Run from the dotfiles checkout."
+  finish
+fi
+for tool in nix jq lsblk findmnt; do
+  command -v "$tool" >/dev/null 2>&1 || error "Missing tool: $tool"
+done
+((errors == 0)) || finish
+info "Host: $host (checkout $PWD)"
+
+# Where this command runs. A live installer serves its root from RAM and its
+# medium at /iso; that medium is never an installation target.
+installer_disk=
+if [[ -e /etc/NIXOS ]] && findmnt -n /iso >/dev/null 2>&1; then
+  source_dev=$(findmnt -no SOURCE /iso)
+  installer_disk=$(lsblk -no PKNAME "$source_dev" 2>/dev/null | head -1)
+  [[ -n $installer_disk ]] || installer_disk=$(basename "$source_dev")
+  ok "Environment: NixOS live installer (medium /dev/$installer_disk)"
+else
+  open "Environment: not a live installer. Installing requires booting the NixOS installer; this preview only reads."
+fi
+
+if [[ -d /sys/firmware/efi ]]; then boot_mode=UEFI; else boot_mode=BIOS; fi
+info "Boot mode: $boot_mode"
+
+# The storage layout comes from the same recovery output an install writes.
+apply='c: if !(c ? disko) then null else builtins.mapAttrs (_: d: {
+  inherit (d) device;
+  partitions = builtins.mapAttrs (_: p: {
+    size = p.size or null; type = p.type or null;
+    kind = p.content.type or null; format = p.content.format or null;
+    mountpoint = p.content.mountpoint or null;
+  }) (d.content.partitions or {});
+}) c.disko.devices.disk'
+# The stock installer does not enable flakes; enable them for this call only.
+# Nix warnings go to stderr and must never reach the JSON parser.
+eval_log=$(mktemp)
+trap 'rm -f "$eval_log"' EXIT
+if ! layout=$(nix --extra-experimental-features 'nix-command flakes' eval --impure --json \
+  "$PWD#recoveryConfigurations.$host.config" --apply "$apply" 2>"$eval_log"); then
+  error "Cannot evaluate recoveryConfigurations.$host:"
+  tail -20 "$eval_log" | sed 's/^/      /'
+  finish
+fi
+if ! jq -e 'type == "object" or type == "null"' <<<"$layout" >/dev/null 2>&1; then
+  error "Unexpected layout evaluation output; refusing to plan from it."
+  finish
+fi
+if [[ $layout == null || $layout == "{}" ]]; then
+  error "Host '$host' declares no disko storage (nix/hosts/$host/disk-config.nix). Its existing mounts are not provisioned by this repository."
+  open "Choose a layout from nix/provision/disks and name the target disk by stable ID before installing."
+  finish
+fi
+
+if jq -e '[.[].partitions[] | select(.type == "EF00")] | length > 0' <<<"$layout" >/dev/null && [[ $boot_mode != UEFI ]]; then
+  error "The layout has an EFI system partition but the machine booted in BIOS mode. Boot the installer in UEFI mode."
+fi
+
+disks=$(lsblk -J -d -e 7 -o NAME,TYPE,SIZE,MODEL,SERIAL,RO,TRAN)
+targets=()
+while IFS=$'\x1f' read -r key device; do
+  echo
+  info "Layout disk '$key' -> $device"
+  if [[ $device != /dev/disk/by-id/* ]]; then
+    error "Target must be a stable /dev/disk/by-id path, not '$device'."
+    continue
+  fi
+  if [[ ! -e $device ]]; then
+    error "Target $device is not attached (wrong or missing disk serial). Attached IDs:"
+    for id in /dev/disk/by-id/*; do
+      if [[ -e $id && ! $id =~ -part[0-9]+$ ]]; then printf '        %s\n' "${id##*/}"; fi
+    done
+    continue
+  fi
+  name=$(basename "$(readlink -f "$device")")
+  row=$(jq -c --arg n "$name" '.blockdevices[] | select(.name == $n)' <<<"$disks")
+  if [[ $name == "$installer_disk" ]]; then
+    error "$device is the installer medium (/dev/$name)."
+    continue
+  fi
+  if [[ -z $row || $(jq -r .type <<<"$row") != disk ]]; then
+    error "$device resolves to /dev/$name, which is not a whole disk."
+    continue
+  fi
+  serial=$(jq -r '.serial // ""' <<<"$row")
+  printf '      /dev/%s  %s  model=%s  serial=%s  transport=%s\n' "$name" "$(jq -r .size <<<"$row")" \
+    "$(jq -r '.model // "-"' <<<"$row")" "${serial:--}" "$(jq -r '.tran // "-"' <<<"$row")"
+  if [[ -z $serial ]]; then
+    error "/dev/$name reports no serial, so its identity cannot be confirmed."
+  elif (($(jq --arg s "$serial" '[.blockdevices[] | select(.serial == $s)] | length' <<<"$disks") > 1)); then
+    error "Serial $serial is ambiguous: more than one attached disk reports it."
+  fi
+  [[ $(jq -r .ro <<<"$row") != true ]] || error "/dev/$name is read-only."
+  mounted=$(lsblk -nr -o MOUNTPOINTS "/dev/$name" | grep -v '^$' || true)
+  if [[ -n $mounted ]]; then
+    error "/dev/$name has mounted filesystems or active swap: $(tr '\n' ' ' <<<"$mounted")"
+  fi
+  existing=$(lsblk -nr -o NAME,FSTYPE,LABEL,SIZE "/dev/$name" | tail -n +2 || true)
+  if [[ -n $existing || -n $(lsblk -ndr -o FSTYPE,PTTYPE "/dev/$name" | tr -d ' ') ]]; then
+    info "ERASE all existing data on /dev/$name:"
+    lsblk -o NAME,FSTYPE,LABEL,SIZE "/dev/$name" | sed 's/^/        /'
+  else
+    info "ERASE /dev/$name (no partitions or filesystems detected)"
+  fi
+  info "New layout:"
+  jq -r --arg k "$key" '.[$k].partitions | to_entries[] |
+    "        \(.key): \(.value.size // "-") \(.value.kind // "-")\(if .value.format then " " + .value.format else "" end)\(if .value.mountpoint then " at " + .value.mountpoint else "" end)"' <<<"$layout"
+  targets+=("$name")
+done < <(jq -r 'to_entries[] | [.key, .value.device] | join("\u001f")' <<<"$layout")
+
+echo
+info "Disks kept untouched:"
+while IFS=$'\x1f' read -r name type size model serial; do
+  for target in "${targets[@]}"; do [[ $name == "$target" ]] && continue 2; done
+  note=
+  [[ $name == "$installer_disk" ]] && note=" (installer medium)"
+  printf '        /dev/%s  %s %s  model=%s  serial=%s%s\n' "$name" "$type" "$size" "${model:--}" "${serial:--}" "$note"
+done < <(jq -r '.blockdevices[] | [.name, .type, .size, (.model // ""), (.serial // "")] | join("\u001f")' <<<"$disks")
+
+echo
+if ! jq -e '[.[].partitions[] | select(.kind == "luks")] | length > 0' <<<"$layout" >/dev/null; then
+  open "Encryption: none declared. Decide before installing on physical hardware."
+fi
+open "Partition sizes come from nix/provision/disks; confirm them for this machine."
+open "The local administrator password is set interactively during installation."
+finish

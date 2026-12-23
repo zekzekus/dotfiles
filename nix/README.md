@@ -18,6 +18,18 @@ For an additional machine, declare it using [Adding a Host](docs/adding-hosts.md
 after cloning, then return to credentials here. For a reinstall, retain the
 existing host identity and restore its backups instead.
 
+**Installing onto blank disks (in progress).** Each NixOS host also has a
+minimal console system, `recoveryConfigurations.<host>`, built from the host's
+own hardware and storage files. A host whose `disk-config.nix` names a target
+disk by stable ID and a layout from `nix/provision/disks` can be previewed
+from the booted NixOS installer with `make install-plan HOST=<host>`. It never
+writes: it shows the boot mode, the exact disk it would erase, the disks it
+keeps and the open decisions, and refuses missing or ambiguous disks, the
+installer medium and mounted or read-only targets. `nixos` keeps its existing
+UUID mounts and has no `disk-config.nix`, so its plan reports that no storage
+is declared. Formatting and installation are not implemented yet; until then
+follow the sequence below on an OS installed by the NixOS installer.
+
 ## 1. Choose the target and prepare the OS
 
 | Target | Architecture | Output | First activation |

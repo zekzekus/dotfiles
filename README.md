@@ -50,6 +50,7 @@ this is not a drop-in installer for someone else's machine. Start with the
 │   │   ├── darwin/            #   macOS: Karabiner, Hammerspoon
 │   │   │   └── modules/       #   opt-in: Aerospace, JankyBorders
 │   │   └── linux/             #   headless-safe stub (Linux-universal user config)
+│   ├── provision/             # Recovery generation and disko layouts for fresh installs
 │   ├── lab/                   # Disposable QEMU/KVM recovery lab (launcher, installer ISO)
 │   ├── README.md              # Installation and recovery, in order
 │   └── docs/                  # New hosts, architecture, maintenance, and credential guides

@@ -14,13 +14,19 @@ usage() {
   cat >&2 <<'EOF'
 Usage: lab check
        lab new NAME [--software]
-       lab boot NAME [--installer] [--software]
+       lab boot NAME [--installer] [--media] [--software]
+       lab prepare NAME [REV]
+       lab removal-check [REV]
        lab destroy NAME
 
 NAME is 1-24 characters: a lowercase letter, then lowercase letters, digits or
 hyphens. Guests never receive paths, block devices or SSH destinations.
   --installer  attach the installer ISO and boot it first
+  --media      attach the lab's prepared read-only media disk
   --software   plain virtio-vga without VirGL (rendering diagnostics)
+prepare exports REV (default HEAD) of the checkout in the current directory
+into an isolated guest snapshot, builds it and writes the media disk.
+removal-check proves REV's production outputs are unchanged without the lab.
 EOF
   exit 2
 }
@@ -78,8 +84,14 @@ installer_iso() {
 }
 
 run_guest() {
-  local name=$1 dir=$2 installer=$3 software=$4 serial iso
+  local name=$1 dir=$2 installer=$3 software=$4 with_media=${5:-0} serial iso
   is_running "$dir" && die "lab '$name' is already running"
+  local extra=()
+  if [[ $with_media == 1 ]]; then
+    [[ -f $dir/media.img ]] || die "lab '$name' has no media; run 'prepare' first"
+    extra=(-drive "if=none,id=media,format=raw,readonly=on,file=$dir/media.img"
+      -device "virtio-blk-pci,drive=media,serial=nixlab-media")
+  fi
   serial=$(field "$dir" serial)
   local display=(-device virtio-vga-gl -display "gtk,gl=on")
   [[ $software == 1 ]] && display=(-device virtio-vga -display "gtk,gl=off")
@@ -100,7 +112,7 @@ run_guest() {
     -drive "if=pflash,format=raw,unit=1,file=$dir/OVMF_VARS.fd" \
     -drive "if=none,id=disk0,format=qcow2,discard=unmap,file=$dir/disk.qcow2" \
     -device "virtio-blk-pci,drive=disk0,serial=$serial,bootindex=1" \
-    "${media[@]}" \
+    "${media[@]}" "${extra[@]}" \
     "${display[@]}" \
     -device virtio-rng-pci -device qemu-xhci -device usb-tablet \
     -chardev "file,id=serial0,append=on,path=$dir/serial.log" -serial chardev:serial0 \
@@ -168,10 +180,212 @@ cmd_new() {
   run_guest "$name" "$dir" 1 "$software"
 }
 
-cmd_boot() {
-  local name=$1 installer=$2 software=$3 dir
+# Synthetic plaintext with the same keys as a production secret. sops keeps
+# YAML keys and dotenv names readable, so the real file supplies the shape and
+# never its values.
+synthetic_secret() {
+  local file=$1
+  case $file in
+  *.yaml)
+    awk '/^sops:/ {exit}
+      /^ *[A-Za-z0-9_-]+: ENC\[/ {
+        sub(/: ENC\[.*/, ""); key = $0; sub(/^ */, "", key)
+        value = "lab-synthetic-" key
+        if (key ~ /arn$/) value = "arn:aws:iam::000000000000:role/lab-synthetic"
+        if (key ~ /serial$/) value = "arn:aws:iam::000000000000:mfa/lab-synthetic"
+        print $0 ": " value; next }
+      /^ *[A-Za-z0-9_-]+:$/ {print}' "$file"
+    ;;
+  *.env)
+    awk -F= '/^sops_/ {next} /^[A-Za-z_][A-Za-z0-9_]*=/ {print $1 "=lab-synthetic-not-a-secret"}' "$file"
+    ;;
+  *) printf 'Host lab-synthetic\n  HostName 192.0.2.10\n  User lab\n' ;;
+  esac
+}
+
+secret_format() {
+  case $1 in
+  *.yaml) echo yaml ;;
+  *.env) echo dotenv ;;
+  *) echo binary ;;
+  esac
+}
+
+cmd_prepare() {
+  local name=$1 rev=$2 dir src commit snap checkout host_dir identity recipient file target format stage size_kib
   dir=$(existing_lab "$name")
-  run_guest "$name" "$dir" "$installer" "$software"
+  is_running "$dir" && die "lab '$name' is running; power it off before preparing media"
+  src=$(git rev-parse --show-toplevel 2>/dev/null) || die "run from the dotfiles checkout"
+  [[ -f $src/flake.nix && -f $src/nix/hosts/nixos/configuration.nix ]] || die "$src is not the dotfiles checkout"
+  [[ $rev =~ ^[0-9a-f]{7,40}$ || $rev == HEAD ]] || die "REV must be HEAD or a commit hash, not '$rev'"
+  commit=$(git -C "$src" rev-parse --verify --quiet "$rev^{commit}") || die "unknown revision '$rev'"
+
+  snap=$dir/snapshot
+  rm -rf --one-file-system -- "$snap"
+  mkdir -m 0700 "$snap"
+  checkout=$snap/checkout
+  mkdir "$checkout"
+  echo "Exporting $commit (tracked files only, no history, remote or Git config)"
+  git -C "$src" archive "$commit" | tar -x -C "$checkout"
+
+  host_dir=$checkout/nix/hosts/nixos
+  [[ -f $host_dir/hardware-configuration.nix ]] || die "revision lacks nix/hosts/nixos"
+  install -m 0644 "$LAB_GUEST_TEMPLATES"/*.nix "$host_dir/"
+  printf '%s\n' "# DISPOSABLE LAB GUEST: the lab disk, addressed by its generated serial." \
+    '{' '  imports = [../../provision/disks/uefi-ext4.nix];' \
+    "  disko.devices.disk.main.device = \"/dev/disk/by-id/virtio-$(field "$dir" serial)\";" '}' \
+    >"$host_dir/disk-config.nix"
+
+  # A fresh lab-only identity, kept beside the snapshot and never inside it.
+  identity=$dir/identity
+  rm -rf --one-file-system -- "$identity"
+  mkdir -m 0700 "$identity"
+  (umask 077 && age-keygen -pq -o "$identity/keys.txt" 2>/dev/null)
+  recipient=$(age-keygen -y "$identity/keys.txt")
+  printf '%s\n' '# DISPOSABLE LAB GUEST: synthetic secrets for a lab-only age key.' \
+    'creation_rules:' '  - path_regex: ^secrets/' '    key_groups:' '      - age:' \
+    "          - $recipient" >"$checkout/.sops.yaml"
+  for file in "$checkout"/secrets/*; do
+    [[ -f $file ]] || continue
+    format=$(secret_format "$file")
+    target=$file.lab
+    synthetic_secret "$file" |
+      (cd "$identity" && sops --encrypt --age "$recipient" --input-type "$format" --output-type "$format" /dev/stdin) >"$target"
+    mv "$target" "$file"
+    SOPS_AGE_KEY_FILE=$identity/keys.txt sops --decrypt --input-type "$format" --output-type "$format" "$file" >/dev/null ||
+      die "synthetic $(basename "$file") does not decrypt with the lab key"
+  done
+  if grep -rlE 'AGE-SECRET-KEY-[A-Z0-9-]{40,}|ENC\[AES256_GCM,data:' "$checkout" --exclude-dir=secrets >/dev/null; then
+    die "snapshot still contains a private key or production ciphertext outside secrets/"
+  fi
+
+  (
+    cd "$checkout"
+    export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+    git init -q -b main
+    git add -A
+    git -c user.name="Recovery lab" -c user.email=lab@invalid commit -q -m "Lab snapshot of $commit"
+  )
+  printf 'source=%s\nsnapshot=%s\nrecipient=%s\nprepared=%s\n' "$commit" \
+    "$(git -C "$checkout" rev-parse HEAD)" "$recipient" "$(date -u +%FT%TZ)" >"$snap/snapshot.env"
+
+  echo "Building the guest recovery and desktop generations on this host..."
+  mkdir -p "$snap/gcroots"
+  local flake="git+file://$checkout" recovery
+  nix build --impure --out-link "$snap/gcroots/recovery" "$flake#recoveryConfigurations.nixos.config.system.build.toplevel"
+  nix build --impure --out-link "$snap/gcroots/desktop" "$flake#nixosConfigurations.nixos.config.system.build.toplevel"
+  recovery=$(readlink "$snap/gcroots/recovery")
+
+  echo "Writing read-only media: recovery closure, flake inputs, checkout and tools"
+  stage=$snap/media
+  mkdir "$stage"
+  nix copy --to "file://$stage/cache?compression=zstd" "$recovery" "$LAB_GUEST_TOOLS"
+  nix flake archive --to "file://$stage/cache?compression=zstd" "$flake"
+  tar -C "$snap" -cf "$stage/dotfiles.tar" checkout
+  printf '%s\n' "$recovery" >"$stage/recovery"
+  cat >"$stage/import" <<EOF
+#!/bin/sh
+# Lab transport only: import the prepared closure, inputs and checkout from
+# this read-only disk into the live installer. Real installs fetch online.
+set -eu
+media=\$(dirname "\$(readlink -f "\$0")")
+sudo nix --extra-experimental-features nix-command copy --all --no-check-sigs --from "file://\$media/cache"
+nix-env -i $LAB_GUEST_TOOLS
+rm -rf "\$HOME/dotfiles"
+tar -xf "\$media/dotfiles.tar" -C "\$HOME"
+mv "\$HOME/checkout" "\$HOME/dotfiles"
+echo "Checkout ready at ~/dotfiles (\$(git -C "\$HOME/dotfiles" log -1 --format=%s))"
+EOF
+  chmod 0555 "$stage/import"
+  size_kib=$(($(du -sk "$stage" | cut -f1) * 5 / 4 + 65536))
+  rm -f "$dir/media.img"
+  mkfs.ext4 -q -L nixlab-media -d "$stage" "$dir/media.img" "${size_kib}k"
+  rm -rf --one-file-system -- "$stage"
+  echo "Prepared lab '$name' from $commit; media $(du -h "$dir/media.img" | cut -f1)"
+}
+
+# Remove one exact wiring line or fragment; anything but one match means the
+# harness wiring drifted from what this check knows how to remove.
+unwire_line() {
+  local file=$1 line=$2 count
+  count=$(grep -cFx -- "$line" "$file" || true)
+  [[ $count == 1 ]] || die "removal check: expected one line in ${file##*/}, found $count: $line"
+  grep -vFx -- "$line" "$file" >"$file.new" || true
+  mv "$file.new" "$file"
+}
+
+unwire_fragment() {
+  local file=$1 fragment=$2 content count
+  content=$(<"$file")
+  count=$(grep -oF -- "$fragment" "$file" | wc -l)
+  [[ $count == 1 ]] || die "removal check: expected one '$fragment' in ${file##*/}, found $count"
+  printf '%s\n' "${content/"$fragment"/}" >"$file"
+}
+
+production_outputs() {
+  nix eval --impure --json --expr "let
+    f = builtins.getFlake \"path:$1\";
+    top = builtins.mapAttrs (_: c: c.config.system.build.toplevel.drvPath);
+  in {
+    nixos = top f.nixosConfigurations;
+    recovery = top f.recoveryConfigurations;
+    home = builtins.mapAttrs (_: c: c.activationPackage.drvPath) f.homeConfigurations;
+    darwin = builtins.mapAttrs (_: c: c.system.drvPath) f.darwinConfigurations;
+    examples = builtins.mapAttrs (_: p: builtins.mapAttrs (_: d: d.drvPath)
+      (builtins.removeAttrs p [\"lab\" \"lab-installer\"])) f.packages;
+    checkNames = builtins.mapAttrs (_: c: builtins.attrNames (builtins.removeAttrs c [\"lab\"])) f.checks;
+    setup = f.lib.setup;
+  }"
+}
+
+# Delete the harness and its wiring in a throwaway copy of REV, then prove
+# that every production output evaluates identically and provisioning still
+# works. Evaluation only; nothing is built.
+cmd_removal_check() {
+  local rev=$1 src commit full bare a b
+  src=$(git rev-parse --show-toplevel 2>/dev/null) || die "run from the dotfiles checkout"
+  [[ $rev =~ ^[0-9a-f]{7,40}$ || $rev == HEAD ]] || die "REV must be HEAD or a commit hash, not '$rev'"
+  commit=$(git -C "$src" rev-parse --verify --quiet "$rev^{commit}") || die "unknown revision '$rev'"
+  removal_work=$(mktemp -d)
+  trap 'rm -rf --one-file-system -- "$removal_work"' EXIT
+  full=$removal_work/full bare=$removal_work/without-lab
+  mkdir "$full" "$bare"
+  git -C "$src" archive "$commit" | tar -x -C "$full"
+  git -C "$src" archive "$commit" | tar -x -C "$bare"
+
+  rm -r "$bare/nix/lab" "$bare/scripts/lab" "$bare/scripts/tests/test_lab.py" "$bare/nix/docs/recovery-lab.md"
+  # shellcheck disable=SC2016 # literal backticks from the flake comment
+  unwire_line "$bare/flake.nix" '    # Disposable VM lab tooling; never part of `hosts` or `lib.setup`.'
+  unwire_line "$bare/flake.nix" '    lab = import ./nix/lab {inherit nixpkgs;};'
+  unwire_fragment "$bare/flake.nix" '// lab.checks'
+  unwire_fragment "$bare/flake.nix" ' // lab.packages'
+  unwire_line "$bare/Makefile" '-include nix/lab/lab.mk'
+  unwire_line "$bare/Makefile" $'\t@echo "  make lab-check     - Disposable VM recovery lab (see nix/docs/recovery-lab.md)"'
+  unwire_line "$bare/README.md" '│   ├── lab/                   # Disposable QEMU/KVM recovery lab (launcher, installer ISO)'
+  unwire_line "$bare/README.md" 'make lab-check     # Preflight the disposable VM recovery lab (Linux)'
+  unwire_line "$bare/README.md" '- [Recovery Lab](./nix/docs/recovery-lab.md) -- Disposable offline QEMU/KVM guests for installer rehearsals'
+  if grep -rIlE 'nix/lab|scripts/lab|recovery-lab|lab\.(checks|packages)' "$bare"; then
+    die "removal check: production files above still reference the lab"
+  fi
+
+  echo "Evaluating production outputs of $commit with and without the lab..."
+  a=$(production_outputs "$full") || die "removal check: the full tree does not evaluate"
+  b=$(production_outputs "$bare") || die "removal check: the tree without the lab does not evaluate"
+  if [[ $a != "$b" ]]; then
+    diff <(tr ',' '\n' <<<"$a") <(tr ',' '\n' <<<"$b") || true
+    die "removal check: production outputs changed when the lab was removed"
+  fi
+  make -s -C "$bare" -n install-plan HOST=nixos | grep -q 'scripts/install-plan --host "nixos"' ||
+    die "removal check: make install-plan is unusable without the lab"
+  bash -n "$bare/scripts/install-plan"
+  echo "Removal check passed for $commit: NixOS, recovery, Home Manager, Darwin,"
+  echo "example and setup outputs are identical without the lab; install-plan still works."
+}
+
+cmd_boot() {
+  local name=$1 installer=$2 software=$3 with_media=$4 dir
+  dir=$(existing_lab "$name")
+  run_guest "$name" "$dir" "$installer" "$software" "$with_media"
 }
 
 cmd_destroy() {
@@ -203,15 +417,25 @@ new | boot)
   name=$1
   shift
   check_name "$name"
-  installer=0 software=0
+  installer=0 software=0 with_media=0
   for arg in "$@"; do
     case $arg in
     --software) software=1 ;;
     --installer) [[ $command == boot ]] || usage; installer=1 ;;
+    --media) [[ $command == boot ]] || usage; with_media=1 ;;
     *) die "unknown argument '$arg' (the launcher takes no paths, devices or SSH targets)" ;;
     esac
   done
-  if [[ $command == new ]]; then cmd_new "$name" "$software"; else cmd_boot "$name" "$installer" "$software"; fi
+  if [[ $command == new ]]; then cmd_new "$name" "$software"; else cmd_boot "$name" "$installer" "$software" "$with_media"; fi
+  ;;
+prepare)
+  [[ $# -ge 1 && $# -le 2 ]] || usage
+  check_name "$1"
+  cmd_prepare "$1" "${2:-HEAD}"
+  ;;
+removal-check)
+  [[ $# -le 1 ]] || usage
+  cmd_removal_check "${1:-HEAD}"
   ;;
 destroy)
   [[ $# -eq 1 ]] || usage

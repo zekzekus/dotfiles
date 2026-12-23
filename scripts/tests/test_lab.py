@@ -122,6 +122,77 @@ class LabTest(unittest.TestCase):
         self.assertTrue((other / "disk.qcow2").exists())
         self.assertTrue(self.base.joinpath("installer-out/iso/nixos-minimal.iso").exists())
 
+    def test_prepare_isolates_secrets_history_and_source(self):
+        secret = "PRODUCTION_PLAINTEXT_MUST_NOT_LEAK"
+        src = self.base / "source"
+        host = src / "nix/hosts/nixos"
+        host.mkdir(parents=True)
+        (src / "secrets").mkdir()
+        (src / "flake.nix").write_text("{}")
+        for name in ("configuration.nix", "hardware-configuration.nix"):
+            (host / name).write_text("# physical " + name)
+        prod_key = self.base / "prod-key.txt"
+        subprocess.run(["age-keygen", "-pq", "-o", str(prod_key)], check=True, capture_output=True)
+        prod = subprocess.run(["age-keygen", "-y", str(prod_key)], check=True,
+                              capture_output=True, text=True).stdout.strip()
+        plaintexts = {"aws.yaml": ("yaml", f"acct:\n    role-arn: {secret}\n"),
+                      "runner.env": ("dotenv", f"AMP_API_KEY={secret}\n"),
+                      "ssh-config": ("binary", f"Host {secret}\n")}
+        for name, (fmt, text) in plaintexts.items():
+            out = subprocess.run(["sops", "--encrypt", "--age", prod, "--input-type", fmt,
+                                  "--output-type", fmt, "/dev/stdin"], input=text, check=True,
+                                 capture_output=True, text=True, cwd=self.base).stdout
+            (src / "secrets" / name).write_text(out)
+        git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]
+        subprocess.run(["git", "init", "-q", str(src)], check=True)
+        subprocess.run(["git", "-C", str(src), "remote", "add", "origin", "https://example.invalid/prod"], check=True)
+        subprocess.run(["git", "-C", str(src), "add", "-A"], check=True)
+        subprocess.run(git + ["-C", str(src), "commit", "-q", "-m", "prod"], check=True)
+        before = subprocess.run(["git", "-C", str(src), "status", "--porcelain", "--ignored"],
+                                capture_output=True, text=True).stdout
+        self.stub("nix", '''case "$1" in
+          build) mkdir -p "$4.target"; ln -sfn "$4.target" "$4" ;;
+          copy|flake) dir=${4#file://}; [ "$1" = flake ] && dir=${5#file://}; mkdir -p "${dir%%\\?*}" ;;
+        esac''')
+        self.env["LAB_GUEST_TEMPLATES"] = str(ROOT / "nix/lab/guest")
+        self.env["LAB_GUEST_TOOLS"] = "/nix/store/fixture-tools"
+        self.lab("new", "local")
+        lab = self.state / "nixos-lab/local"
+        result = subprocess.run([shutil.which("bash"), str(ROOT / "scripts/lab"), "prepare", "local"],
+                                env=self.env, cwd=src, text=True, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+        checkout = lab / "snapshot/checkout"
+        log = subprocess.run(["git", "-C", str(checkout), "log", "--format=%s"],
+                             capture_output=True, text=True).stdout.splitlines()
+        self.assertEqual(len(log), 1)
+        self.assertEqual(subprocess.run(["git", "-C", str(checkout), "remote"],
+                                        capture_output=True, text=True).stdout, "")
+        serial = (lab / "lab.env").read_text().split("serial=")[1].split()[0]
+        self.assertIn(f"virtio-{serial}", (checkout / "nix/hosts/nixos/disk-config.nix").read_text())
+        self.assertNotIn("# physical hardware-configuration.nix",
+                         (checkout / "nix/hosts/nixos/hardware-configuration.nix").read_text())
+        self.assertEqual((checkout / "nix/hosts/nixos/configuration.nix").read_text(),
+                         "# physical configuration.nix")
+        for name, (fmt, _) in plaintexts.items():
+            path = str(checkout / "secrets" / name)
+            dec = lambda key: subprocess.run(
+                ["sops", "--decrypt", "--input-type", fmt, "--output-type", fmt, path],
+                env=dict(self.env, SOPS_AGE_KEY_FILE=str(key)), capture_output=True, text=True)
+            lab_plain = dec(lab / "identity/keys.txt")
+            self.assertEqual(lab_plain.returncode, 0, lab_plain.stderr)
+            self.assertNotIn(secret, lab_plain.stdout)
+            self.assertNotEqual(dec(prod_key).returncode, 0)
+        for path in [*checkout.rglob("*"), lab / "media.img"]:
+            if path.is_file():
+                data = path.read_bytes()
+                self.assertNotIn(secret.encode(), data, path)
+                self.assertNotIn(prod.encode(), data, path)
+                self.assertNotIn(b"example.invalid", data, path)
+        self.assertNotIn(b"AGE-SECRET-KEY", (lab / "media.img").read_bytes())
+        self.assertEqual(before, subprocess.run(["git", "-C", str(src), "status", "--porcelain", "--ignored"],
+                                                capture_output=True, text=True).stdout)
+
     def test_destroy_refuses_symlinks_and_foreign_directories(self):
         outside = self.base / "precious"
         outside.mkdir()

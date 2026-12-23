@@ -65,6 +65,18 @@ in {
           python3 -B -m unittest discover -s scripts/tests -v
           touch $out
         '';
+      install-plan =
+        pkgs.runCommand "check-install-plan" {
+          nativeBuildInputs = with pkgs; [bash python3 jq gnumake shellcheck];
+        } ''
+          cd ${pkgs.lib.fileset.toSource {
+            root = ./..;
+            fileset = pkgs.lib.fileset.unions [../Makefile ../scripts/install-plan ../scripts/tests/test_install_plan.py];
+          }}
+          shellcheck scripts/install-plan
+          python3 -B -m unittest discover -s scripts/tests -p test_install_plan.py -v
+          touch $out
+        '';
       updaters =
         pkgs.runCommand "check-updaters" {
           nativeBuildInputs = with pkgs; [bash python3 curl nix gnumake shellcheck];
