@@ -9,6 +9,7 @@ set -euo pipefail
 CPUS=4
 MEMORY_GIB=12
 DISK_GIB=128
+REPLACEMENT_DISK_GIB=96
 SSH_PORT=2222
 PROXY_PORT=2280
 STATE_ROOT="${XDG_STATE_HOME:-$HOME/.local/state}/nixos-lab"
@@ -16,7 +17,7 @@ STATE_ROOT="${XDG_STATE_HOME:-$HOME/.local/state}/nixos-lab"
 usage() {
   cat >&2 <<'EOF'
 Usage: lab check
-       lab new NAME [--ubuntu] [--software]
+       lab new NAME [--ubuntu | --replaces OLD] [--software]
        lab boot NAME [--installer] [--media] [--desktop] [--key] [--ssh] [--software]
        lab prepare NAME [REV]
        lab desktop NAME
@@ -32,6 +33,8 @@ hyphens. Guests never receive paths, block devices or SSH destinations.
   --key        attach the disposable identity disk to the installed guest
   --ssh        forward 127.0.0.1:2222 to the guest's SSH server, nothing else
   --ubuntu     start from a running Ubuntu server instead of a blank disk
+  --replaces   different hardware taking over from the prepared lab OLD: copies its
+               age key and encrypted files, after which OLD can be destroyed
   --software   plain virtio-vga without VirGL (rendering diagnostics)
 prepare exports REV (default HEAD) of the checkout in the current directory
 into an isolated guest snapshot, builds it and writes the media disk.
@@ -82,6 +85,13 @@ existing_lab() {
   printf '%s\n' "$dir"
 }
 
+# The stable ID the guest shows for its installation disk.
+disk_id() {
+  local prefix=virtio-
+  [[ $(field "$1" controller) != nvme ]] || prefix=nvme-QEMU_NVMe_Ctrl_
+  printf '/dev/disk/by-id/%s%s\n' "$prefix" "$(field "$1" serial)"
+}
+
 is_running() {
   ! flock --nonblock "$1/lock" true
 }
@@ -118,6 +128,8 @@ run_guest() {
       -device "ide-cd,drive=seed,bus=ide.1")
   fi
   serial=$(field "$dir" serial)
+  local disk=virtio-blk-pci
+  [[ $(field "$dir" controller) != nvme ]] || disk=nvme
   local display=(-device virtio-vga-gl -display "gtk,gl=on")
   [[ $software == 1 ]] && display=(-device virtio-vga -display "gtk,gl=off")
   local network=(-nic none) reach="network disabled"
@@ -143,7 +155,7 @@ run_guest() {
     -drive "if=pflash,format=raw,unit=0,readonly=on,file=$LAB_OVMF_CODE" \
     -drive "if=pflash,format=raw,unit=1,file=$dir/OVMF_VARS.fd" \
     -drive "if=none,id=disk0,format=qcow2,discard=unmap,file=$dir/disk.qcow2" \
-    -device "virtio-blk-pci,drive=disk0,serial=$serial,bootindex=1" \
+    -device "$disk,drive=disk0,serial=$serial,bootindex=1" \
     "${media[@]}" "${extra[@]}" \
     "${display[@]}" \
     -audiodev none,id=silent -device intel-hda -device hda-output,audiodev=silent \
@@ -219,19 +231,24 @@ seed_ubuntu() {
 }
 
 cmd_new() {
-  local name=$1 software=$2 ubuntu=$3 dir serial
+  local name=$1 software=$2 ubuntu=$3 replaces=$4 dir serial old='' controller=virtio size=$DISK_GIB
   dir=$(lab_dir "$name")
   mkdir -p "${STATE_ROOT%/*}"
   [[ -e $STATE_ROOT || -L $STATE_ROOT ]] || mkdir -m 0700 "$STATE_ROOT"
   check_private_dir "$STATE_ROOT"
   [[ ! -e $dir && ! -L $dir ]] || die "lab '$name' already exists at $dir; use 'boot' or 'destroy'"
+  if [[ -n $replaces ]]; then
+    old=$(existing_lab "$replaces")
+    [[ -f $old/identity/keys.txt && -d $old/snapshot/checkout/secrets ]] || die "lab '$replaces' has no identity; run 'prepare' on it first"
+    controller=nvme size=$REPLACEMENT_DISK_GIB
+  fi
   mkdir -m 0700 "$dir"
   serial="nixlab-$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')"
   mkdir -m 0700 "$dir/ssh"
   ssh-keygen -q -t ed25519 -N "" -C "lab-$name" -f "$dir/ssh/id_ed25519"
   install -m 0600 "$LAB_OVMF_VARS" "$dir/OVMF_VARS.fd"
   # Written last: a directory without lab.env is not a lab and destroy refuses it.
-  printf 'name=%s\nserial=%s\ncreated=%s\n' "$name" "$serial" "$(date -u +%FT%TZ)" >"$dir/lab.env.new"
+  printf 'name=%s\nserial=%s\ncontroller=%s\ncreated=%s\n' "$name" "$serial" "$controller" "$(date -u +%FT%TZ)" >"$dir/lab.env.new"
   if [[ $ubuntu == 1 ]]; then
     mv "$dir/lab.env.new" "$dir/lab.env"
     seed_ubuntu "$dir"
@@ -240,9 +257,14 @@ cmd_new() {
     echo "Run 'prepare', then 'boot --media --ssh'."
     return
   fi
-  qemu-img create -q -f qcow2 "$dir/disk.qcow2" "${DISK_GIB}G"
+  # Only what survives a dead machine: its backed-up key and what Git holds.
+  if [[ -n $old ]]; then
+    mkdir -m 0700 "$dir/backup"
+    cp -a "$old/identity/keys.txt" "$old/snapshot/checkout/.sops.yaml" "$old/snapshot/checkout/secrets" "$dir/backup/"
+  fi
+  qemu-img create -q -f qcow2 "$dir/disk.qcow2" "${size}G"
   mv "$dir/lab.env.new" "$dir/lab.env"
-  echo "Created lab '$name' at $dir with a blank ${DISK_GIB} GiB sparse disk"
+  echo "Created lab '$name' at $dir with a blank ${size} GiB sparse $controller disk"
   run_guest "$name" "$dir" 1 "$software" 0
 }
 
@@ -299,23 +321,34 @@ cmd_prepare() {
   [[ -f $host_dir/hardware-configuration.nix ]] || die "revision lacks nix/hosts/nixos"
   mv "$host_dir/configuration.nix" "$host_dir/workstation.nix"
   install -m 0644 "$LAB_GUEST_TEMPLATES"/*.nix "$host_dir/"
+  # Model the hardware this guest will report, or the offline media lacks its system.
+  [[ $(field "$dir" controller) != nvme ]] || sed -i 's/Modules = \[/&"nvme" /' "$host_dir/hardware-configuration.nix"
 
-  # A fresh lab-only identity, kept beside the snapshot and never inside it.
+  # A fresh lab-only identity, kept beside the snapshot and never inside it. A
+  # replacement keeps the identity and ciphertext of the lab it replaces.
   identity=$dir/identity
   rm -rf --one-file-system -- "$identity"
   mkdir -m 0700 "$identity"
-  (umask 077 && age-keygen -pq -o "$identity/keys.txt" 2>/dev/null)
+  if [[ -d $dir/backup ]]; then
+    cp -a "$dir/backup/keys.txt" "$identity/"
+    rm -rf --one-file-system -- "$checkout/secrets"
+    cp -a "$dir/backup/secrets" "$dir/backup/.sops.yaml" "$checkout/"
+  else
+    (umask 077 && age-keygen -pq -o "$identity/keys.txt" 2>/dev/null)
+  fi
   recipient=$(age-keygen -y "$identity/keys.txt")
-  printf '%s\n' '# DISPOSABLE LAB GUEST: synthetic secrets for a lab-only age key.' \
+  [[ -d $dir/backup ]] || printf '%s\n' '# DISPOSABLE LAB GUEST: synthetic secrets for a lab-only age key.' \
     'keys:' "  - &nixos $recipient" 'creation_rules:' '  - path_regex: ^secrets/' \
     '    key_groups:' '      - age:' '          - *nixos' >"$checkout/.sops.yaml"
   for file in "$checkout"/secrets/*; do
     [[ -f $file ]] || continue
     format=$(secret_format "$file")
-    target=$file.lab
-    synthetic_secret "$file" |
-      (cd "$identity" && sops --encrypt --age "$recipient" --input-type "$format" --output-type "$format" /dev/stdin) >"$target"
-    mv "$target" "$file"
+    if [[ ! -d $dir/backup ]]; then
+      target=$file.lab
+      synthetic_secret "$file" |
+        (cd "$identity" && sops --encrypt --age "$recipient" --input-type "$format" --output-type "$format" /dev/stdin) >"$target"
+      mv "$target" "$file"
+    fi
     SOPS_AGE_KEY_FILE=$identity/keys.txt sops --decrypt --input-type "$format" --output-type "$format" "$file" >/dev/null ||
       die "synthetic $(basename "$file") does not decrypt with the lab key"
   done
@@ -331,7 +364,7 @@ cmd_prepare() {
     git -c user.name="Recovery lab" -c user.email=lab@invalid commit -q -m "Lab snapshot of $commit"
     # The guest supplies its disk and admin key at install time, like any new
     # machine. Add both here only for the prebuild, then drop them again.
-    INSTALL_DISK=/dev/disk/by-id/virtio-$(field "$dir" serial) INSTALL_ADMIN_KEY=$dir/ssh/id_ed25519.pub \
+    INSTALL_DISK=$(disk_id "$dir") INSTALL_ADMIN_KEY=$dir/ssh/id_ed25519.pub \
       bash scripts/install-inputs nixos
     git add -A
   )
@@ -555,9 +588,17 @@ new | boot)
   name=$1
   shift
   check_name "$name"
-  installer=0 software=0 ssh=0 ubuntu=0 images=()
-  for arg in "$@"; do
+  installer=0 software=0 ssh=0 ubuntu=0 replaces='' images=()
+  while [[ $# -gt 0 ]]; do
+    arg=$1
+    shift
     case $arg in
+    --replaces)
+      [[ $command == new && $# -ge 1 ]] || usage
+      replaces=$1
+      check_name "$replaces"
+      shift
+      ;;
     --software) software=1 ;;
     --ubuntu) [[ $command == new ]] || usage; ubuntu=1 ;;
     --ssh) [[ $command == boot ]] || usage; ssh=1 ;;
@@ -566,7 +607,8 @@ new | boot)
     *) die "unknown argument '$arg' (the launcher takes no paths, devices or SSH targets)" ;;
     esac
   done
-  if [[ $command == new ]]; then cmd_new "$name" "$software" "$ubuntu"; else
+  [[ $ubuntu == 0 || -z $replaces ]] || usage
+  if [[ $command == new ]]; then cmd_new "$name" "$software" "$ubuntu" "$replaces"; else
     dir=$(existing_lab "$name")
     run_guest "$name" "$dir" "$installer" "$software" "$ssh" "${images[@]}"
   fi

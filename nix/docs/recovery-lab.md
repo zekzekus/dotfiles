@@ -22,7 +22,7 @@ path, block device or SSH destination.
 | Command | Effect |
 | --- | --- |
 | `make lab-check` | Read-only preflight: KVM access, CPU, RAM, disk headroom, display, OpenGL and whether the installer ISO still needs downloading or building. |
-| `make lab-new LAB=local` | Create the lab with a blank 128 GiB sparse disk and fresh UEFI variables, then open a QEMU window on the installer. `UBUNTU=1` instead creates a pinned Ubuntu server to convert and does not start it. |
+| `make lab-new LAB=local` | Create the lab with a blank 128 GiB sparse disk and fresh UEFI variables, then open a QEMU window on the installer. `UBUNTU=1` instead creates a pinned Ubuntu server to convert and does not start it. `REPLACES=old` creates different hardware that takes over the identity of the prepared lab `old`. |
 | `make lab-prepare LAB=local` | With the guest off: export a revision into an isolated guest snapshot, build its recovery and desktop systems on this host and write the lab's read-only media disk. `REV=<commit>` picks the revision; the default is Git `HEAD`, the parent of a jj working copy. |
 | `make lab-online LAB=local LOGIN=nixos` | While it runs, give a guest booted with `SSH=1` a filtered web proxy to the package hosts. |
 | `make lab-desktop LAB=local` | With the prepared guest off: package its desktop cache and separate synthetic key disk. Does not rotate the identity. |
@@ -179,6 +179,23 @@ without it. Consoles and SDDM work either way.
 
 To rehearse the fallback, pick Generation 1 in the boot menu. Afterwards reset
 the family passwords as described in [Installation and Recovery](../README.md).
+
+## Rehearse a replacement machine
+
+A replacement keeps the `nixos` name, age key and encrypted files, but nothing
+else from the old machine. `REPLACES` creates a guest with a 96 GiB NVMe disk and
+copies only the prepared lab's age key, `.sops.yaml` and `secrets/`:
+
+```nu
+make lab-new LAB=spare REPLACES=local   # then power the guest off
+make lab-destroy LAB=local
+make lab-prepare LAB=spare
+make lab-desktop LAB=spare
+```
+
+Install and bootstrap `spare` as above. Its disk is
+`/dev/disk/by-id/nvme-QEMU_NVMe_Ctrl_nixlab-...`. Bootstrap must accept the old
+key and decrypt the unchanged files.
 
 ## What the guest snapshot changes
 

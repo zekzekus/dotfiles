@@ -2,7 +2,8 @@
 # the root Makefile. LAB names a VM, never a host, path or device.
 # SOFTWARE=1 disables VirGL; INSTALLER=1 and MEDIA=1 attach the installer ISO
 # and the prepared read-only media; SSH=1 forwards 127.0.0.1:2222 to the guest;
-# UBUNTU=1 creates a running Ubuntu server to convert; REV picks the commit `lab-prepare` exports.
+# UBUNTU=1 creates a running Ubuntu server to convert; REPLACES=old creates
+# different hardware that takes over the identity of lab `old`; REV picks the commit `lab-prepare` exports.
 .PHONY: lab-check lab-new lab-prepare lab-online lab-desktop lab-boot lab-destroy lab-removal-check
 
 LAB_RUN = nix run --impure $(FLAKE)\#lab --
@@ -11,7 +12,7 @@ lab-check:
 	@$(LAB_RUN) check
 
 lab-new:
-	@$(LAB_RUN) new "$(LAB)" $(if $(filter 1,$(SOFTWARE)),--software) $(if $(filter 1,$(UBUNTU)),--ubuntu)
+	@$(LAB_RUN) new "$(LAB)" $(if $(filter 1,$(SOFTWARE)),--software) $(if $(filter 1,$(UBUNTU)),--ubuntu) $(if $(REPLACES),--replaces "$(REPLACES)")
 
 lab-prepare:
 	@$(LAB_RUN) prepare "$(LAB)" $(if $(REV),"$(REV)")

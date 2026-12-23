@@ -58,7 +58,8 @@ class LabTest(unittest.TestCase):
     def test_refuses_paths_devices_and_ssh_targets_without_side_effects(self):
         for args in (["new", "/dev/sda"], ["new", "../escape"], ["new", "zekus@nixos"],
                      ["new", "Local"], ["new", "local", "--installer"],
-                     ["boot", "local", "--ubuntu"], ["new", "local", "--ssh"],
+                     ["boot", "local", "--ubuntu"], ["new", "local", "--ssh"], ["new", "local", "--replaces"],
+                     ["new", "local", "--ubuntu", "--replaces", "old"], ["boot", "local", "--replaces", "old"],
                      ["boot", "local", "/dev/nvme0n1"], ["boot", "local", "--ssh=root@host"],
                      ["destroy", "local", "extra"], ["new"]):
             with self.subTest(args=args):
@@ -219,6 +220,7 @@ class LabTest(unittest.TestCase):
                 self.assertNotIn(b"example.invalid", data, path)
         self.lab("desktop", "local")
         key = (lab / "identity/keys.txt").read_bytes()
+        ciphertext = {p.name: p.read_bytes() for p in (checkout / "secrets").iterdir()}
         self.assertTrue(key in (lab / "key.img").read_bytes())
         desktop = (lab / "desktop.img").read_bytes()
         self.assertTrue(b"nixosConfigurations.nixos.config.system.build.toplevel" in desktop)
@@ -235,6 +237,22 @@ class LabTest(unittest.TestCase):
             self.assertIn(f"if=none,id={image},format=raw,readonly=on,file={lab}/{image}.img", args)
         self.assertEqual(before, subprocess.run(["git", "-C", str(src), "status", "--porcelain", "--ignored"],
                                                 capture_output=True, text=True).stdout)
+
+        # Different hardware takes over the same identity once the original is gone.
+        self.lab("new", "blank")
+        self.assertIn("run 'prepare' on it first", self.lab("new", "spare", "--replaces", "blank", code=1))
+        self.lab("new", "spare", "--replaces", "local")
+        self.lab("destroy", "local", stdin="local\n")
+        result = subprocess.run([shutil.which("bash"), str(ROOT / "scripts/lab"), "prepare", "spare"],
+                                env=self.env, cwd=src, text=True, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        spare = self.state / "nixos-lab/spare"
+        self.assertEqual((spare / "identity/keys.txt").read_bytes(), key)
+        self.assertEqual({p.name: p.read_bytes() for p in (spare / "snapshot/checkout/secrets").iterdir()}, ciphertext)
+        serial = (spare / "lab.env").read_text().split("serial=")[1].split()[0]
+        self.assertIn(f"/dev/disk/by-id/nvme-QEMU_NVMe_Ctrl_{serial}", (self.base / "built").read_text())
+        self.lab("boot", "spare")
+        self.assertIn(f"nvme,drive=disk0,serial={serial},bootindex=1", self.qemu_args())
 
     def test_destroy_refuses_symlinks_and_foreign_directories(self):
         outside = self.base / "precious"
