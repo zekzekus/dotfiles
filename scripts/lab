@@ -17,7 +17,7 @@ STATE_ROOT="${XDG_STATE_HOME:-$HOME/.local/state}/nixos-lab"
 usage() {
   cat >&2 <<'EOF'
 Usage: lab check
-       lab new NAME [--ubuntu | --replaces OLD | --adds OLD] [--software]
+       lab new NAME [--replaces OLD | --adds OLD] [--software]
        lab boot NAME [--installer] [--media] [--desktop] [--key] [--ssh] [--software]
        lab prepare NAME [REV]
        lab desktop NAME
@@ -32,7 +32,6 @@ hyphens. Guests never receive paths, block devices or SSH destinations.
   --desktop    attach the offline desktop cache written by 'desktop'
   --key        attach the disposable identity disk to the installed guest
   --ssh        forward 127.0.0.1:2222 to the guest's SSH server, nothing else
-  --ubuntu     start from a running Ubuntu server instead of a blank disk
   --replaces   different hardware taking over from the prepared lab OLD: copies its
                age key and encrypted files, after which OLD can be destroyed
   --adds       a second host, nixos2, beside the prepared lab OLD: gets its own age
@@ -123,12 +122,6 @@ run_guest() {
     extra+=(-drive "if=none,id=$image,format=raw,readonly=on,file=$dir/$image.img"
       -device "virtio-blk-pci,drive=$image,serial=nixlab-$image")
   done
-  # After the Ubuntu disk is replaced the seed is inert; nothing else reads it.
-  if [[ -e $dir/seed.iso ]]; then
-    [[ -f $dir/seed.iso && ! -L $dir/seed.iso ]] || die "invalid Ubuntu seed"
-    extra+=(-drive "if=none,id=seed,media=cdrom,readonly=on,format=raw,file=$dir/seed.iso"
-      -device "ide-cd,drive=seed,bus=ide.1")
-  fi
   serial=$(field "$dir" serial)
   local disk=virtio-blk-pci
   [[ $(field "$dir" controller) != nvme ]] || disk=nvme
@@ -210,30 +203,8 @@ cmd_check() {
   return "$failed"
 }
 
-# A cloud image on the lab disk, with a login and an SSH identity that exist
-# only in this lab. cloud-init reads them from a CD-ROM on every boot.
-seed_ubuntu() {
-  local dir=$1 seed=$1/seed.d image
-  echo "Realising the pinned Ubuntu server image (first use downloads it)..."
-  nix-store --realise "$LAB_UBUNTU_DRV" --add-root "$dir/ubuntu" >/dev/null
-  image=$(readlink -e "$dir/ubuntu")
-  qemu-img convert -f qcow2 -O qcow2 "$image" "$dir/disk.qcow2"
-  qemu-img resize -q "$dir/disk.qcow2" "${DISK_GIB}G"
-  ssh-keygen -q -t ed25519 -N "" -C lab-host -f "$dir/ssh/host"
-  mkdir -m 0700 "$seed"
-  printf 'instance-id: %s\nlocal-hostname: lab-ubuntu\n' "$(field "$dir" serial)" >"$seed/meta-data"
-  {
-    printf '#cloud-config\nssh_pwauth: false\nssh_authorized_keys:\n  - %s\n' "$(<"$dir/ssh/id_ed25519.pub")"
-    printf 'ssh_deletekeys: true\nssh_genkeytypes: []\nssh_keys:\n  ed25519_private: |\n'
-    sed 's/^/    /' "$dir/ssh/host"
-    printf '  ed25519_public: %s\n' "$(<"$dir/ssh/host.pub")"
-  } >"$seed/user-data"
-  xorriso -as mkisofs -quiet -V cidata -J -r -o "$dir/seed.iso" "$seed"
-  rm -rf --one-file-system -- "$seed"
-}
-
 cmd_new() {
-  local name=$1 software=$2 ubuntu=$3 replaces=$4 adds=$5 dir serial old='' host=nixos controller=virtio size=$DISK_GIB
+  local name=$1 software=$2 replaces=$3 adds=$4 dir serial old='' host=nixos controller=virtio size=$DISK_GIB
   dir=$(lab_dir "$name")
   mkdir -p "${STATE_ROOT%/*}"
   [[ -e $STATE_ROOT || -L $STATE_ROOT ]] || mkdir -m 0700 "$STATE_ROOT"
@@ -252,14 +223,6 @@ cmd_new() {
   install -m 0600 "$LAB_OVMF_VARS" "$dir/OVMF_VARS.fd"
   # Written last: a directory without lab.env is not a lab and destroy refuses it.
   printf 'name=%s\nhost=%s\nserial=%s\ncontroller=%s\ncreated=%s\n' "$name" "$host" "$serial" "$controller" "$(date -u +%FT%TZ)" >"$dir/lab.env.new"
-  if [[ $ubuntu == 1 ]]; then
-    mv "$dir/lab.env.new" "$dir/lab.env"
-    seed_ubuntu "$dir"
-    echo "Created lab '$name' at $dir with Ubuntu on a ${DISK_GIB} GiB sparse disk"
-    echo "SSH identity: $(ssh-keygen -lf "$dir/ssh/host.pub" | cut -d" " -f2)"
-    echo "Run 'prepare', then 'boot --media --ssh'."
-    return
-  fi
   # Only what survives a dead machine: its backed-up key and what Git holds. An
   # added host needs the same to authorize its own key.
   if [[ -n $old ]]; then
@@ -576,15 +539,12 @@ cmd_removal_check() {
     die "removal check: production outputs changed when the lab was removed"
   fi
   local recipes
-  recipes=$(make -s -C "$bare" -n install-plan install install-finish bootstrap HOST=nixos
-    make -s -C "$bare" -n install-plan install install-finish HOST=nixos REMOTE=root@invalid)
-  [[ $(grep -c 'scripts/install-remote "install' <<<"$recipes") == 3 ]] || die 'removal check: missing remote install recipe'
+  recipes=$(make -s -C "$bare" -n install-plan install install-finish bootstrap HOST=nixos)
   [[ $recipes == *'scripts/bootstrap '* ]] || die 'removal check: missing bootstrap recipe'
   [[ $recipes == *'scripts/install-plan --host '* && $recipes == *'scripts/install "install" '* &&
     $recipes == *'scripts/install "install-finish" '* ]] || die "removal check: missing local install recipe"
   bash -n "$bare/scripts/install-plan"
   bash -n "$bare/scripts/install"
-  bash -n "$bare/scripts/install-remote"
   bash -n "$bare/scripts/install-inputs"
   bash -n "$bare/scripts/bootstrap"
   bash -n "$bare/scripts/restore-age"
@@ -622,7 +582,7 @@ new | boot)
   name=$1
   shift
   check_name "$name"
-  installer=0 software=0 ssh=0 ubuntu=0 replaces='' adds='' images=()
+  installer=0 software=0 ssh=0 replaces='' adds='' images=()
   while [[ $# -gt 0 ]]; do
     arg=$1
     shift
@@ -634,15 +594,14 @@ new | boot)
       shift
       ;;
     --software) software=1 ;;
-    --ubuntu) [[ $command == new ]] || usage; ubuntu=1 ;;
     --ssh) [[ $command == boot ]] || usage; ssh=1 ;;
     --installer) [[ $command == boot ]] || usage; installer=1 ;;
     --media | --desktop | --key) [[ $command == boot ]] || usage; images+=("${arg#--}") ;;
     *) die "unknown argument '$arg' (the launcher takes no paths, devices or SSH targets)" ;;
     esac
   done
-  [[ ($ubuntu == 0 || -z $replaces$adds) && (-z $replaces || -z $adds) ]] || usage
-  if [[ $command == new ]]; then cmd_new "$name" "$software" "$ubuntu" "$replaces" "$adds"; else
+  [[ -z $replaces || -z $adds ]] || usage
+  if [[ $command == new ]]; then cmd_new "$name" "$software" "$replaces" "$adds"; else
     dir=$(existing_lab "$name")
     run_guest "$name" "$dir" "$installer" "$software" "$ssh" "${images[@]}"
   fi

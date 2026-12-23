@@ -22,13 +22,13 @@ path, block device or SSH destination.
 | Command | Effect |
 | --- | --- |
 | `make lab-check` | Read-only preflight: KVM access, CPU, RAM, disk headroom, display, OpenGL and whether the installer ISO still needs downloading or building. |
-| `make lab-new LAB=local` | Create the lab with a blank 128 GiB sparse disk and fresh UEFI variables, then open a QEMU window on the installer. `UBUNTU=1` instead creates a pinned Ubuntu server to convert and does not start it. `REPLACES=old` creates different hardware that takes over the identity of the prepared lab `old`; `ADDS=old` creates a second host beside it. |
+| `make lab-new LAB=local` | Create the lab with a blank 128 GiB sparse disk and fresh UEFI variables, then open a QEMU window on the installer. `REPLACES=old` creates different hardware that takes over the identity of the prepared lab `old`; `ADDS=old` creates a second host beside it. |
 | `make lab-prepare LAB=local` | With the guest off: export a revision into an isolated guest snapshot, build its recovery and desktop systems on this host and write the lab's read-only media disk. `REV=<commit>` picks the revision; the default is Git `HEAD`, the parent of a jj working copy. |
 | `make lab-online LAB=local LOGIN=nixos` | While it runs, give a guest booted with `SSH=1` a filtered web proxy to the package hosts. |
 | `make lab-desktop LAB=local` | With the prepared guest off: package its desktop cache and separate synthetic key disk. Does not rotate the identity. |
 | `make lab-boot LAB=local` | Boot the lab's disk. `INSTALLER=1` boots the ISO first; `MEDIA=1` attaches recovery media. Use `DESKTOP=1` and `KEY=1` only without the ISO. `SSH=1` forwards `127.0.0.1:2222` to the guest's SSH server. |
 | `make lab-destroy LAB=local` | Show the lab directory and delete it after you type the lab name. Refuses running guests, symlinks and directories the launcher did not create. |
-| `make lab-removal-check` | Delete the harness and its wiring in a throwaway copy of `REV`, compare production outputs and dry-run the local and remote install targets. No installation. |
+| `make lab-removal-check` | Delete the harness and its wiring in a throwaway copy of `REV`, compare production outputs and dry-run the install and bootstrap targets. No installation. |
 
 Add `SOFTWARE=1` to `lab-new` or `lab-boot` for plain `virtio-vga` without
 VirGL when diagnosing rendering. The make targets wrap `nix run .#lab`.
@@ -89,67 +89,58 @@ identity, so use a fresh lab name for another install.
 
 ## Rehearse an install over SSH
 
-Each lab has its own SSH key in `ssh/`. Run the install commands from the lab's
-prepared checkout, never from this one: only that copy targets the lab disk.
-Load the lab key into your agent first and remove it afterwards.
-
-For the live installer, prepare a lab as above, then:
+Prepare a fresh lab as above, then boot with SSH forwarding:
 
 ```nu
 make lab-boot LAB=local INSTALLER=1 MEDIA=1 SSH=1
 ```
 
-In the guest, mount the media and run `/media/import`. It authorizes the lab key
-and prints the SSH identity to use as `HOST_KEY`. On the host:
+In the guest, mount the media and run `/media/import` as above. It authorizes
+the lab key and prints the fingerprint. From another host terminal, connect
+and verify that fingerprint:
 
 ```nu
-ssh-add ~/.local/state/nixos-lab/local/ssh/id_ed25519
-cd ~/.local/state/nixos-lab/local/snapshot/checkout
-make install HOST=nixos REMOTE=nixos@127.0.0.1:2222 HOST_KEY=SHA256:... DISK=/dev/disk/by-id/virtio-nixlab-... ADMIN_KEY=../../ssh/id_ed25519.pub
-ssh-add -d ~/.local/state/nixos-lab/local/ssh/id_ed25519
+ssh -p 2222 -o IdentitiesOnly=yes -o HostKeyAlgorithms=ssh-ed25519 -o HostKeyAlias=lab-local-live -i ~/.local/state/nixos-lab/local/ssh/id_ed25519 nixos@127.0.0.1
 ```
 
-To convert a running Linux system, create an Ubuntu guest. `lab-new` prints its
-SSH identity:
-
-```nu
-make lab-new LAB=server UBUNTU=1
-make lab-prepare LAB=server
-make lab-boot LAB=server MEDIA=1 SSH=1
-```
-
-After loading its key, run `make install` from its checkout with
-the same options, `REMOTE=ubuntu@127.0.0.1:2222` and `ERASE=1`. Once the in-memory
-installer runs, import the media as `root` over SSH (the guest has no internet),
-then repeat the command with `REMOTE=root@127.0.0.1:2222`:
-
-```nu
-ssh -p 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@127.0.0.1 "mount --mkdir -o ro /dev/disk/by-id/virtio-nixlab-media /media && /media/import"
-```
-
-Finish with the same power-off, cold boot and console checks as the local
-install. Boot with `SSH=1` to test the recovery login on port 2222.
+In that session, resume the local instructions at `cd ~/dotfiles`. Boot with
+`SSH=1` to test the installed system as `zekus` on port 2222, using the same
+client key, a different alias and the new fingerprint printed during install.
 
 ## Rehearse a network-backed install
 
-Skip `/media/import`: mount the media only to copy `authorized_key` into
-`~/.ssh/authorized_keys`, then unmount it. On the host, keep this running:
+Boot a fresh guest with the installer, media and SSH forwarding as above.
+Skip `/media/import` so the guest has no prebuilt system. Mount the media as
+above and run in the guest:
+
+```sh
+mkdir -p -m 700 ~/.ssh
+cp /media/authorized_key ~/.ssh/authorized_keys
+tar --no-same-owner -xf /media/dotfiles.tar -C "$HOME"
+ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
+```
+
+On the host, keep this running:
 
 ```nu
 make lab-online LAB=local LOGIN=nixos
 ```
 
 It carries a proxy into the guest's port 3128 that reaches only the package
-hosts listed in `nix/lab/online-hosts`. Point the guest's shells and Nix daemon
-at it, then install over SSH as above:
+hosts listed in `nix/lab/online-hosts`. Connect as above. In the SSH session,
+point the shell and Nix daemon at the proxy and get Make from the pinned input:
 
 ```sh
-echo 'export https_proxy=http://127.0.0.1:3128' >>~/.bashrc
+export https_proxy=http://127.0.0.1:3128
 sudo mkdir -p /run/systemd/system/nix-daemon.service.d
 printf '[Service]\nEnvironment=https_proxy=http://127.0.0.1:3128\n' | sudo tee /run/systemd/system/nix-daemon.service.d/proxy.conf
 sudo systemctl daemon-reload
 sudo systemctl restart nix-daemon
+cd ~/checkout
+nix --extra-experimental-features 'nix-command flakes' shell --inputs-from . nixpkgs#gnumake
 ```
+
+Run the same disk checks and install commands from this checkout.
 
 ## Restore the desktop offline
 

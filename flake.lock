@@ -954,22 +954,6 @@
         "type": "github"
       }
     },
-    "nixos-images": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1797504065,
-        "narHash": "sha256-d7bd0tbPlo7SzNaG8n49rFJZQi5PK+wgGGK5T5PfBgo=",
-        "owner": "nix-community",
-        "repo": "nixos-images",
-        "rev": "dc413d7f0f04c7c16b7067d0507cae6b1825fec5",
-        "type": "github"
-      },
-      "original": {
-        "owner": "nix-community",
-        "repo": "nixos-images",
-        "type": "github"
-      }
-    },
     "nixpkgs": {
       "locked": {
         "lastModified": 1794872590,
@@ -1155,7 +1139,6 @@
         "nix-darwin": "nix-darwin",
         "nix-flatpak": "nix-flatpak",
         "nix-homebrew": "nix-homebrew",
-        "nixos-images": "nixos-images",
         "nixpkgs": "nixpkgs_4",
         "practicalli-clojure-cli-config": "practicalli-clojure-cli-config",
         "rex": "rex",

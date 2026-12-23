@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs in the live installer, from its console or through install-remote. Never
+# Runs in the live installer, from its console or an interactive SSH session. Never
 # switches the running system. Only ERASE=1 may destroy an existing layout.
 set -euo pipefail
 shopt -s inherit_errexit
@@ -8,7 +8,6 @@ die() { echo "install: $*" >&2; exit 1; }
 
 action=${1:-} host=${2:-}
 [[ $action == install || $action == install-finish ]] || die 'Use make install or make install-finish.'
-[[ -z ${INSTALL_REMOTE:-} ]] || die 'Use make install for a remote machine.'
 [[ $host =~ ^[a-z][a-z0-9-]{0,62}$ ]] || die 'Select an explicit HOST=<name>.'
 [[ ${INSTALL_ERASE:-} =~ ^1?$ ]] || die 'ERASE accepts only 1.'
 [[ -f nix/hosts/$host/configuration.nix ]] || die "No host $host in this checkout."

@@ -58,8 +58,7 @@ class LabTest(unittest.TestCase):
     def test_refuses_paths_devices_and_ssh_targets_without_side_effects(self):
         for args in (["new", "/dev/sda"], ["new", "../escape"], ["new", "zekus@nixos"],
                      ["new", "Local"], ["new", "local", "--installer"],
-                     ["boot", "local", "--ubuntu"], ["new", "local", "--ssh"], ["new", "local", "--replaces"],
-                     ["new", "local", "--ubuntu", "--replaces", "old"], ["boot", "local", "--replaces", "old"],
+                     ["new", "local", "--ssh"], ["new", "local", "--replaces"], ["boot", "local", "--replaces", "old"],
                      ["new", "local", "--adds", "old", "--replaces", "old"],
                      ["boot", "local", "/dev/nvme0n1"], ["boot", "local", "--ssh=root@host"],
                      ["destroy", "local", "extra"], ["new"]):

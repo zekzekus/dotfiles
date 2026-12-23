@@ -4,7 +4,7 @@ set -euo pipefail
 die() { echo "bootstrap: $*" >&2; exit 1; }
 
 host=${1:-}
-[[ -z ${INSTALL_REMOTE:-} && $host =~ ^[a-z][a-z0-9-]{0,62}$ ]] || die 'Select a local HOST explicitly.'
+[[ $host =~ ^[a-z][a-z0-9-]{0,62}$ ]] || die 'Select a local HOST explicitly.'
 [[ $(hostname -s) == "$host" && -f nix/hosts/$host/disk-config.nix ]] || die 'Wrong host or missing storage configuration.'
 [[ -f /var/lib/recovery-install ]] || die 'Boot the installed recovery generation first.'
 read -r revision tree system </var/lib/recovery-install
@@ -26,4 +26,4 @@ make doctor HOST="$host" TARGET=nixos FLAKE=.
 read -r -p "Activate $host with integrated Home Manager? [y/N] " answer
 [[ $answer == y ]] || die 'Activation cancelled. Rerun bootstrap to resume with the verified key.'
 make nixos HOST="$host" FLAKE=.
-echo 'Reboot into the desktop. Keep the recovery generation in the boot menu.'
+echo 'Reboot into the desktop. Keep the recovery generation until the desktop works.'

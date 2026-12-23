@@ -131,7 +131,6 @@ The source of truth is [`flake.nix`](../../flake.nix); exact revisions live in
 | `stylix` | CLI/application theming in the Wayland profile |
 | `nix-flatpak` | Declarative Flatpak management |
 | `disko` | Declarative partitioning for hosts whose `disk-config.nix` uses `nix/provision/disks` |
-| `nixos-images` | Module for the in-memory installer that converts another Linux over SSH (`nix/provision/remote-installer.nix`) |
 | `determinate` | Determinate Nix integration |
 | `rex` | Preview-channel personal server on the NixOS host |
 | `hey-cli` | HEY CLI package |

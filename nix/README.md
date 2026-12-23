@@ -18,12 +18,30 @@ For an additional machine, declare it using [Adding a Host](docs/adding-hosts.md
 after cloning, then return to credentials here. For a reinstall, retain the
 existing host identity and restore its backups instead.
 
-### Local recovery install (disposable guests only)
+### Fresh NixOS workstation install (disposable guests only)
 
 **Do not use this on physical hardware before a separate review** of the
 [untested paths](#untested-recovery-paths). Follow the
-normal sequence below for existing machines. The recovery route requires a
-clean reviewed Git checkout and the UEFI NixOS live installer. Keep `/mnt` free.
+normal sequence below for existing machines. For a bad update, boot a previous
+NixOS generation and use Git to restore the corresponding configuration.
+**Installation formats a disk. It does not repair a running system or restore personal data.**
+
+Boot the standard x86_64 NixOS USB in UEFI mode, connect to the network and
+keep `/mnt` free. Work at its console or [log in over SSH](#install-over-ssh).
+Either way, run the same commands **on the new machine**. For an online install:
+
+```sh
+nix-shell -p git gnumake jq
+git clone https://github.com/zekzekus/dotfiles
+cd dotfiles
+git log -1 --oneline
+```
+
+Verify the revision and start with a clean checkout. For a replacement, use
+`HOST=nixos` and its existing age key. To keep both machines, first [declare a
+second host](docs/adding-hosts.md) with its own age recipient and use its name
+throughout. The first boot is a minimal NixOS generation called `recovery` in
+this repository. Its only job is to get you to the full desktop.
 
 The committed `nixos` host keeps its UUID mounts and has no `disk-config.nix`.
 A new or replacement machine names its own disk with
@@ -40,8 +58,10 @@ with no root, password or keyboard-interactive login. Only the recovery system
 reads it; the desktop returns to its own Tailscale-only SSH policy. The
 installer prints the new SSH fingerprint to check on first contact.
 
-1. `make install-plan HOST=nixos` is read-only. Check the boot mode, serial,
-   capacity, partitions and preserved disks against the intended machine.
+1. `make install-plan HOST=nixos` is read-only. If no disk is configured, it
+   lists the disks and exits with an error. Repeat with `DISK=/dev/disk/by-id/...`
+   and any `ADMIN_KEY` you plan to use. Check the boot mode, serial, capacity,
+   partitions and preserved disks against the intended machine.
 2. `make install HOST=nixos DISK=/dev/disk/by-id/...` probes hardware without filesystems in a private
    clone and builds `recoveryConfigurations.nixos` and disko before prompting.
    **Typing the full by-id path authorizes formatting.** Only use a known
@@ -50,7 +70,7 @@ installer prints the new SSH fingerprint to check on first contact.
    the command. Disks in use, and members of LVM, RAID or ZFS sets, stay refused.
    The installer rechecks the disk, creates an unencrypted 1 GiB ESP, 8 GiB
    swap and ext4 root, then runs `nixos-install` without a root password.
-3. Set a disposable password for `zekus` at the console. If interrupted during
+3. Set the local password for `zekus` when prompted. If interrupted during
    checkout or password setup, leave both partitions mounted and run
    `make install-finish` with the same options from the same source. It checks the mounts,
    revision, generated tree and installed system before resuming. It never
@@ -74,7 +94,10 @@ installer prints the new SSH fingerprint to check on first contact.
 6. To resume after restoring the key, run `make bootstrap HOST=nixos` from
    recovery. Do not reinstall. After a successful switch, detach the backup
    and reboot. Keep the recovery entry in the boot menu until the desktop
-   works. Booting an older generation does not roll back the checkout or home.
+   works. After that, use ordinary desktop generations for rollback. Booting an
+   older generation does not roll back the checkout or home. Review `git diff
+   --cached` before committing the generated files. The installed clone has no
+   `origin`; reconnect it to your repository before resuming your Git workflow.
 7. Set passwords for the other desktop accounts with `sudo passwd <name>`.
    Repeat this after every recovery boot: recovery declares only `zekus`, so
    NixOS drops the other accounts' passwords. Their homes and UIDs remain, but
@@ -84,46 +107,25 @@ Never use a real vault or personal key in a rehearsal.
 
 #### Install over SSH
 
-Add `REMOTE=user@address[:port]` and `HOST_KEY=SHA256:...` to `install-plan`,
-`install` or `install-finish` to run steps 1-3 from another computer. Everything
-is built or downloaded on the target, so the other computer can be a Mac and the
-old desktop can be gone. Read the
-fingerprint on the machine itself, or from its provider's console, with
-`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`. Any other identity stops the
-command. The login needs an SSH key in your agent and root or passwordless sudo.
+On a trusted network, run `passwd` on the USB console for the live `nixos`
+user and read `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`. From your
+Mac or another computer, connect to the installer and compare the fingerprint
+before accepting it. The other computer needs only SSH.
 
 ```nu
-make install-plan HOST=nixos REMOTE=nixos@192.0.2.10 HOST_KEY=SHA256:...
-make install HOST=nixos REMOTE=nixos@192.0.2.10 HOST_KEY=SHA256:... DISK=/dev/disk/by-id/...
+ssh -o HostKeyAlgorithms=ssh-ed25519 -o HostKeyAlias=nixos-live nixos@192.0.2.10
 ```
 
-- On a NixOS live installer, first run `passwd` on its console and
-  `ssh-copy-id nixos@...` from the other computer. `make install` asks for the disk ID and password in
-  your terminal, exactly as it does locally.
-- On any other x86_64 Linux booted in UEFI mode, such as a cloud server or a live
-  USB, the first `make install` only restarts the machine into an installer held
-  in memory (nixos-anywhere's kexec phase). It keeps the machine's SSH identity
-  and formats nothing. Add `ERASE=1`, since its disk is in use. Run it again with `REMOTE=root@...` to install. If the
-  machine comes back as the old system, repeat the first command. Secure Boot
-  can block kexec, and the machine needs enough memory for the installer and
-  the recovery system; the rehearsal used 12 GiB.
-- Nothing reboots automatically after installation. Without `ADMIN_KEY` you need
-  the machine's console from then on.
-- With `ADMIN_KEY`, the desktop switch closes SSH to new connections. Keep the
-  bootstrap session open and enroll Tailscale from it, or use the console.
-
-Only that conversion needs an image built for x86_64 Linux, so a Mac needs a
-Linux builder for it. The live installer route does not.
-
-Cloud servers are not supported yet. A future AWS conversion needs an x86_64
-instance type booted in UEFI mode, a root volume whose stable ID is known (EBS
-volumes appear as `nvme-Amazon_Elastic_Block_Store_vol...`) and a way back in
-after the reboot: `ADMIN_KEY` plus a security group allowing SSH, or the serial
-console. `HOST=nixos` is a desktop, so a server also needs its own host first.
+Run the checkout and installation steps above in that session. To continue
+over SSH after removing the USB, put your **public** key file on the installer
+outside the checkout and pass its path as `ADMIN_KEY`. Reconnect as `zekus`
+without the live alias and verify the new fingerprint printed by the installer.
+Otherwise use the console. The desktop switch closes SSH to new connections
+outside Tailscale. Enroll it from the open session or the console.
 
 #### Untested recovery paths
 
-The console and SSH installs, `make bootstrap`, a hardware replacement and a
+The offline console install, `make bootstrap`, a hardware replacement and a
 second host have passed in [lab VMs](docs/recovery-lab.md). Treat the following
 as unproven, and remove each entry once it passes:
 
@@ -132,9 +134,7 @@ as unproven, and remove each entry once it passes:
 - `make bootstrap` over the network. Lab desktops came from an offline cache.
   Expect a large download, with some applications fetched from their vendors or
   built locally because no public cache has them.
-- Converting another Linux with the current `scripts/install-remote`. The Ubuntu
-  conversion passed before its SSH login and host-key checks last changed.
-- Running the SSH install from a Mac.
+- Running the console steps through an ordinary SSH session from a Mac.
 - `AGE_KEY=1password` with a real account. Keep another independent backup of
   the age key until this works.
 - Physical hardware, including graphics, firmware and peripherals. The only disk
