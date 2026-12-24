@@ -4,8 +4,8 @@
 local shell = "com.superlogical.terminal.shell"
 
 -- Mirrors ZEK_DEVEL_HOME and ZEK_DEFAULT_PROJECT_DIR from nix/lib.nix. The
--- server does not inherit login-shell variables, so derive them from HOME.
-local devel_home = os.getenv("HOME") .. "/devel/projects"
+-- server does not inherit login-shell variables, so spell them out here.
+local devel_home = "~/devel/projects"
 local default_project_dir = "personal"
 
 local function check(result, err)
@@ -23,15 +23,19 @@ local function pick(opts)
   return answer
 end
 
--- Ask for a project under devel_home/dir and return its name and path.
+-- Ask for a project under devel_home/dir and return its name and absolute path.
+-- The focused terminal lists the directory, so a session on a remote host shows
+-- that host's projects even when this file runs on the app's local server.
 local function pick_project(dir)
-  local base = devel_home .. "/" .. (dir or default_project_dir)
-  local r = check(rex.exec({ "find", base, "-mindepth", "1", "-maxdepth", "1", "-type", "d" }))
-  if not r.ok then error(r.stderr, 0) end
+  local r = check(rex.block.call("com.superlogical.terminal", "list_dir", {
+    path = devel_home .. "/" .. (dir or default_project_dir),
+  }))
+  if r.status ~= "ok" then error(r.path .. ": " .. r.status, 0) end
+  local base = r.path
 
   local names = {}
-  for path in r.stdout:gmatch("[^\n]+") do
-    names[#names + 1] = path:match("([^/]+)$")
+  for _, entry in ipairs(r.entries or {}) do
+    names[#names + 1] = entry.name
   end
   table.sort(names)
 
