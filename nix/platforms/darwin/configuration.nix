@@ -109,8 +109,12 @@
       # Delta, from Zed Industries.
       "zed-delta"
     ];
-    # No cask exists; requires being signed in to the App Store.
-    masApps."Whisper Notes" = 6447090616;
+    # Require being signed in to the App Store. Cleanup also uninstalls App
+    # Store apps missing here, so every one to keep must be listed.
+    masApps = {
+      "Whisper Notes" = 6447090616;
+      Xcode = 497799835;
+    };
   };
 
   nixpkgs.config.allowUnfree = true;

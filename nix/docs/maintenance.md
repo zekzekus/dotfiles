@@ -100,7 +100,8 @@ not merely an evaluation.
 GUI apps are declared in `homebrew.casks` (and `masApps` for App Store-only
 apps) in `nix/platforms/darwin/configuration.nix`; `make darwin` installs any
 that are missing. Because `cleanup = "zap"`, removing an entry uninstalls the app
-**and its data**. `caskArgs.require_sha` rejects casks without a checksum, so a
+**and its data**, and any undeclared cask or App Store app, such as Xcode, is
+uninstalled too. `caskArgs.require_sha` rejects casks without a checksum, so a
 `sha256 :no_check` cask needs a deliberate exception. Casks are not
 version-pinned: the declaration fixes which apps exist, not their versions.
 
