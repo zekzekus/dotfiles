@@ -49,6 +49,10 @@ local function terminal(cwd, input)
   return rex.layout.block{ flavor = shell, options = { cwd = cwd, initial_input = input } }
 end
 
+local function browser(cwd)
+  return rex.layout.block{ flavor = "com.superlogical.fs.browser", options = { working_dir = cwd } }
+end
+
 rex.action{
   name = "gg",
   title = "Project: Open Session…",
@@ -119,6 +123,26 @@ rex.action{
       side = "after",
       focus = true,
       layout = terminal(cwd, "nvim\r"),
+    })
+  end,
+}
+
+rex.action{
+  name = "gb",
+  title = "Project: Browse Files…",
+  description = "Open a project in a file browser split beside the focused pane.",
+  category = "Projects",
+  keywords = "gb project browse files folder explorer split",
+  args = { dir = "string?" },
+  run = function(ctx, args)
+    local name, cwd = pick_project(args.dir)
+    if name == nil then return end
+    check(rex.session.new_split{
+      anchor_id = ctx.block_id,
+      direction = "horizontal",
+      side = "after",
+      focus = true,
+      layout = browser(cwd),
     })
   end,
 }

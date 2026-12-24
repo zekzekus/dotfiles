@@ -13,7 +13,7 @@ access. See the [upstream remote-access guide](https://www.superlogical.com/rex/
 for details and troubleshooting.
 
 Both hosts link `~/.config/rex/init.lua` to [`rex/init.lua`](../../rex/init.lua),
-which defines the `gg`, `gk`, and `gp` project actions for the command palette.
+which defines the `gg`, `gk`, `gp`, and `gb` project actions for the command palette.
 Each server reads its own copy, so run `rex config reload` on the host whose
 server should pick up an edit.
 

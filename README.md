@@ -58,7 +58,7 @@ this is not a drop-in installer for someone else's machine. Start with the
 ├── emacs/                     # Vanilla Emacs Lisp and themes (live-linked via HM)
 ├── nvim/                      # Neovim configuration (Lua, live-linked via HM)
 ├── tmuxinator/                # tmuxinator project templates (live-linked via HM)
-├── rex/                       # Rex init.lua: gg/gk/gp project actions (live-linked via HM)
+├── rex/                       # Rex init.lua: gg/gk/gp/gb project actions (live-linked via HM)
 ├── git/                       # Git ignore + template (store snapshots via HM)
 ├── niri/                      # Niri compositor config (live-linked via HM)
 ├── noctalia/                  # Noctalia settings.toml (live-linked into XDG state)
