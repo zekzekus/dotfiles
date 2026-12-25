@@ -24,7 +24,7 @@
         "/" #'consult-ripgrep "k" #'project-kill-buffers "c" #'project-compile)
   "g g" #'magit-status
   "o" (define-keymap
-        "t" #'zek-toggle-terminal "T" #'ghostel-new "l" #'consult-ghostel)
+        "t" #'zek-toggle-terminal "T" #'ghostel-new "l" #'zek-switch-terminal)
   "c" (define-keymap
         "l" #'eglot "f" #'eglot-format-buffer "x" #'flymake-show-buffer-diagnostics
         "d" #'xref-find-definitions "D" #'xref-find-references
@@ -58,7 +58,7 @@
     (project-kill-buffers . "Kill project buffers") (project-compile . "Compile project")
     (magit-status . "Git status") (save-buffers-kill-terminal . "Quit Emacs")
     (zek-toggle-terminal . "Toggle project terminal")
-    (ghostel-new . "New terminal here") (consult-ghostel . "Switch terminal")
+    (ghostel-new . "New terminal here") (zek-switch-terminal . "Switch terminal")
 
     (eglot . "Start language server") (eglot-format-buffer . "Format buffer")
     (flymake-show-buffer-diagnostics . "Show diagnostics")

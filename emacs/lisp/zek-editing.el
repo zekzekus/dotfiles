@@ -37,12 +37,33 @@
 (use-package consult-ghostel :commands consult-ghostel)
 (use-package evil-ghostel :hook (ghostel-mode . evil-ghostel-mode))
 
+(defun zek-display-terminal (buffer alist)
+  "Focus terminal BUFFER if visible, or split a lone window to show it.
+Otherwise return nil, so Ghostel replaces the selected window."
+  ;; Consult previews terminals from the minibuffer; those stay in place.
+  (unless (active-minibuffer-window)
+    (or (display-buffer-reuse-window buffer alist)
+        (and (one-window-p t)
+             (display-buffer-in-direction buffer '((direction . right)))))))
+(add-to-list 'display-buffer-alist '((derived-mode . ghostel-mode) zek-display-terminal))
+
 (defun zek-toggle-terminal ()
-  "Switch between the previous buffer and the project's Nushell terminal."
+  "Open the project's Nushell terminal, or hide the selected one."
   (interactive)
-  (cond ((derived-mode-p 'ghostel-mode) (previous-buffer))
+  (cond ((derived-mode-p 'ghostel-mode) (quit-restore-window))
         ((project-current) (ghostel-project))
         (t (ghostel))))
+
+(defvar consult-ghostel-sources)
+(defun zek-switch-terminal ()
+  "Switch terminals, creating new ones at the project root when possible."
+  (interactive)
+  (require 'consult-ghostel)
+  (if-let* ((project (project-current)))
+      (let ((default-directory (project-root project))
+            (consult-ghostel-sources '(consult-ghostel-source consult-ghostel-project-source-new)))
+        (consult-ghostel))
+    (consult-ghostel)))
 
 (use-package vertico
   :bind (:map vertico-map

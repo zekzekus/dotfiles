@@ -46,10 +46,13 @@ cancel with `C-c C-k`. The first Roam command indexes notes locally.
 
 `SPC o t` opens Nushell at the project root or resumes the project's most
 recent terminal. Outside a project it uses the default Ghostel terminal.
-Press Ctrl + backtick to switch back without closing the shell, or press
+Terminals open on the right when the frame has one window. In a split they
+replace the active window, or take focus if already visible.
+Press Ctrl + backtick to hide the terminal without closing the shell, or press
 `Esc` for Evil normal state and use `SPC o t`. Press `i` to type again.
 Use `SPC o T` for a fresh shell in the current directory, and `SPC o l` to
-preview and select terminals with Consult. Emacs subprocesses still use Bash.
+preview and select terminals with Consult. Terminals created from that list
+start at the project root when there is one. Emacs subprocesses still use Bash.
 
 Ghostel prefers JetBrainsMono Nerd Font Mono, then JetBrains Mono or Menlo,
 so table corners and graph symbols fit the terminal grid. Kanagawabones uses
