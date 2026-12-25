@@ -78,9 +78,10 @@ restores electric pairing in that buffer. Nix pins the prebuilt Emacs module
 for x86-64 Linux and Apple Silicon macOS.
 
 `envrc` uses the project's authorized direnv environment. Eglot starts in local
-projects when the buffer's path provides `clojure-lsp`, `gopls`,
+projects when the buffer's path provides `gopls`,
 `haskell-language-server-wrapper`, `lua-language-server`, `nixd` or `nil`,
-`rust-analyzer`, or a supported Python server. Eglot uses one Python server
+`rust-analyzer`, or a supported Python server. In Clojure projects, start it
+with `SPC c l` when wanted. Eglot uses one Python server
 at a time, preferring `ty` to `ruff` when both are available. After changing
 an environment, run `M-x envrc-reload` and restart the server. CIDER connects
 separately when requested.

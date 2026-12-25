@@ -51,8 +51,7 @@
 (defun zek-project-eglot ()
   "Use the project's installed language server for local source files."
   (when (and (not (file-remote-p default-directory))
-             (cond ((derived-mode-p 'clojure-mode) (executable-find "clojure-lsp"))
-                   ((derived-mode-p 'nix-ts-mode) (or (executable-find "nixd") (executable-find "nil")))
+             (cond ((derived-mode-p 'nix-ts-mode) (or (executable-find "nixd") (executable-find "nil")))
                    ((derived-mode-p 'lua-ts-mode) (executable-find "lua-language-server"))
                    ((derived-mode-p 'go-ts-mode 'go-mod-ts-mode 'go-work-ts-mode) (executable-find "gopls"))
                    ((derived-mode-p 'rust-ts-mode) (executable-find "rust-analyzer"))
