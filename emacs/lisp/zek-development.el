@@ -41,6 +41,13 @@
 (use-package flymake
   :commands (flymake-show-buffer-diagnostics flymake-goto-next-error flymake-goto-prev-error))
 
+;; Search for definitions when neither Eglot nor CIDER is connected.
+(use-package dumb-jump
+  :commands dumb-jump-xref-activate
+  :init
+  (setq dumb-jump-prefer-searcher 'rg)
+  (add-hook 'xref-backend-functions #'dumb-jump-xref-activate))
+
 (use-package eglot
   :commands (eglot eglot-format-buffer eglot-rename eglot-code-actions eglot-find-declaration)
   :config

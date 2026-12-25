@@ -24,6 +24,7 @@ which-key. `SPC m` shows commands for the current mode where available.
 | `p p`, `p c`, `g g` | Switch project, compile project, Magit status |
 | `o t`, `o T`, `o l` | Toggle project terminal, start a new terminal here, switch terminals |
 | `w`, `t l`, `t t` | Window commands, line numbers, cycle Kanagawabones / Menguless / Modus Operandi |
+| `w u`, `w U`, `a` | Undo or redo a window layout change, act on the item at point |
 | `t p`, `m p` | Toggle Parinfer (also `C-,` in normal state), select algorithm while active |
 | `c l`, `c f`, `c x`, `c c` | Start Eglot, format, show diagnostics, compile |
 | `c d`, `c D`, `c r`, `c a` | Definition, references, rename, code actions |
@@ -37,7 +38,14 @@ which-key. `SPC m` shows commands for the current mode where available.
 | `m t`, `m s`, `m d`, `m w` in Org | Change status, schedule, set deadline, refile |
 
 In normal state, `gd` jumps to a definition, `gD` asks Eglot for the declaration
-and `gr` finds references. In Org insert state, `C-c C-r` inserts a Roam node.
+and `gr` finds references. Without Eglot or CIDER, dumb-jump searches the project
+for definitions. `gcc` or `gc` with a motion toggles comments; `ys`, `cs` and `ds`
+add, change and delete surrounding pairs. In Org insert state, `C-c C-r` inserts
+a Roam node.
+
+`SPC a` lists actions for the item at point; in the minibuffer use `C-.`. To edit
+search results in bulk, press `C-c C-e` in a `SPC /` search, then `i` to edit
+and `ZZ` to apply. Save the changed files with `:wa`.
 
 Org uses `~/org/` and `~/org/daily/`. Finish captures with `C-c C-c` or
 cancel with `C-c C-k`. The first Roam command indexes notes locally.

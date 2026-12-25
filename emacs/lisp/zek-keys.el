@@ -1,6 +1,10 @@
 ;;; zek-keys.el --- Space leader and mode-specific commands -*- lexical-binding: t; -*-
 
+(keymap-set evil-window-map "u" #'winner-undo)
+(keymap-set evil-window-map "U" #'winner-redo)
+
 (defvar-keymap zek-leader-map
+  "a" #'embark-act
   "SPC" #'zek-find-file
   ":" #'execute-extended-command
   "." #'find-file
@@ -44,7 +48,7 @@
   "SPC o" "Terminals"
   "SPC q" "Quit"     "SPC s" "Search"   "SPC t" "Toggles" "SPC w" "Windows"
   "SPC SPC" "Find project file" "SPC ," "Project buffers" "SPC `" "Last buffer"
-  "SPC :" "Run command" "SPC ." "Find file" "SPC /" "Search project"
+  "SPC a" "Act on target" "SPC :" "Run command" "SPC ." "Find file" "SPC /" "Search project"
   "SPC *" "Search symbol" "SPC '" "Resume search" "SPC x" "Scratch" "SPC X" "Capture")
 
 ;; Match commands so aliases share labels and local leaders can reuse keys.
@@ -98,6 +102,7 @@
     (evil-window-mru . "Last used window") (evil-window-exchange . "Swap windows")
     (evil-window-split . "Split top and bottom") (evil-window-vsplit . "Split side by side")
     (evil-window-rotate-upwards . "Rotate up") (evil-window-rotate-downwards . "Rotate down")
+    (winner-undo . "Undo layout change") (winner-redo . "Redo layout change")
     (evil-window-new . "New window") (evil-window-delete . "Close window")
     (delete-other-windows . "Close other windows") (balance-windows . "Balance windows")
     (evil-window-set-height . "Set height") (evil-window-set-width . "Set width")

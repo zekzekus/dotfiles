@@ -8,6 +8,13 @@
 (electric-pair-mode 1)
 (editorconfig-mode 1)
 (which-key-mode 1)
+(winner-mode 1)
+(setq recentf-max-saved-items 200)
+(recentf-mode 1)
+(setq use-short-answers t
+      help-window-select t
+      scroll-margin 3
+      scroll-conservatively 101)
 
 (use-package evil
   :init
@@ -20,6 +27,14 @@
 (use-package evil-collection
   :after evil
   :config (evil-collection-init))
+
+(use-package evil-commentary
+  :after evil
+  :config (evil-commentary-mode 1))
+
+(use-package evil-surround
+  :after evil
+  :config (global-evil-surround-mode 1))
 
 (use-package ghostel
   :commands (ghostel ghostel-new)
@@ -93,7 +108,17 @@ Otherwise return nil, so Ghostel replaces the selected window."
 
 (use-package consult
   :commands (consult-project-buffer consult-buffer consult-line consult-line-multi
-             consult-imenu consult-ripgrep))
+             consult-imenu consult-ripgrep consult-xref)
+  :init
+  (setq xref-prompt-for-identifier nil
+        xref-show-xrefs-function #'consult-xref
+        xref-show-definitions-function #'consult-xref))
+
+(use-package embark
+  :commands embark-act
+  :bind (:map vertico-map
+              ("C-." . embark-act)
+              ("C-c C-e" . embark-export)))
 
 (defun zek-search-symbol ()
   "Start a project search with the symbol at point."

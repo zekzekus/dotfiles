@@ -66,6 +66,8 @@ in {
       with epkgs; [
         evil
         evil-collection
+        evil-commentary
+        evil-surround
         terminal.ghostel
         terminal.evil-ghostel
         terminal.consult-ghostel
@@ -74,6 +76,9 @@ in {
         marginalia
         consult
         corfu
+        dumb-jump
+        embark
+        embark-consult
         magit
         envrc
         clojure-mode
