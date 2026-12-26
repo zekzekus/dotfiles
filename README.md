@@ -170,6 +170,7 @@ builder details, inputs, and where a change belongs.
 
 **`graphical` profile** *(opt-in -- any host with a display)*
 - [Vanilla Emacs](./nix/docs/emacs.md) (PGTK on Linux, native NS on macOS) with Evil, CIDER, Org-roam and Kanagawabones. Run `emacs` or `emacs -nw`.
+- Experimental [Neomacs](./nix/docs/emacs.md#neomacs-on-x86-64-linux) alongside GNU Emacs on x86-64 Linux.
 - Ghostty terminal, Obsidian (cross-platform)
 - AWS CLI with 1Password-sourced keys and MFA-protected role profiles
 - Linux adds: Delta, Amp, Claude and ChatGPT desktop, Slack (x86_64), Chromium, Zed, OBS Studio (PipeWire capture), Radicle, media viewers, helium and Grok Bot (x86_64), 1Password GUI autostart

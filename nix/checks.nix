@@ -38,6 +38,7 @@ in {
           ../scripts/update-amp-acp
           ../scripts/update-grokbot
           ../scripts/update-helium
+          ../scripts/update-neomacs
           ../scripts/update-emacs
           ../scripts/tests/test_updates.py
           ./profiles/graphical/emacs.nix
@@ -45,6 +46,7 @@ in {
           ./modules/packages/amp-acp.nix
           ./modules/packages/grokbot.nix
           ./modules/packages/helium.nix
+          ./modules/packages/neomacs.nix
         ];
       };
     in {

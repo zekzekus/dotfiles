@@ -19,7 +19,7 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[2]
-NAMES = ("amp", "amp-acp", "grokbot", "helium")
+NAMES = ("amp", "amp-acp", "grokbot", "helium", "neomacs")
 VERSION = "9.8.7"
 GHOSTEL = "1.2.3"
 MODULES = ("ghostel-module-x86_64-linux.so", "ghostel-module-aarch64-macos.dylib",
@@ -79,7 +79,7 @@ class UpdateTest(unittest.TestCase):
                 elif path.endswith("/releases/latest"):
                     body = (test.body if test.body is not None else
                             json.dumps({"tag_name": "v" + VERSION if
-                                        "amp-acp" in path else VERSION}).encode())
+                                        "amp-acp" in path or "neomacs" in path else VERSION}).encode())
                 elif path.endswith("cli-version.txt"):
                     body = test.body if test.body is not None else VERSION.encode()
                 elif path.endswith(".sha256"):
@@ -210,11 +210,18 @@ os.execv({shutil.which('curl')!r}, ['curl', *args, '--retry-delay', '1', '--nopr
             (bin_dir / tool).symlink_to(shutil.which(tool))
         self.env["PATH"] = str(bin_dir)
         self.assertIsNone(shutil.which("python3", path=self.env["PATH"]))
-        for name in ("amp-acp", "helium"):
+        for name in ("amp-acp", "helium", "neomacs"):
             with self.subTest(name=name):
                 self.run_update(name)
                 self.assertIn(f'version = "{VERSION}"', (self.pins / f"{name}.nix").read_text())
                 self.assertIn(f'hash = "{SRI}"', (self.pins / f"{name}.nix").read_text())
+
+    def test_neomacs_linux_archive_and_unchanged_release(self):
+        self.run_update("neomacs")
+        self.assertIn(f"/eval-exec/neomacs/releases/download/v{VERSION}/neomacs-{VERSION}-x86_64-unknown-linux-gnu.tar.gz", self.counts)
+        pin = self.pins / "neomacs.nix"
+        pin.write_text(pin.read_text().replace(SRI, "sha256-" + "A" * 43 + "="))
+        self.assertIn("changed hash", self.run_update("neomacs", ok=False))
 
     def test_malformed_release_data_preserves_pins(self):
         for body in (b"not JSON", b"{}", b'{"tag_name": null}',

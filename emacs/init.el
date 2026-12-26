@@ -6,7 +6,7 @@
       initial-scratch-message nil)
 
 ;; Keep locks and recovery files private, even for identically named files.
-(let ((state (expand-file-name "emacs-vanilla/" (xdg-state-home))))
+(let ((state (expand-file-name zek-editor-directory (xdg-state-home))))
   (with-file-modes #o700
     (make-directory state t))
   (setq custom-file (expand-file-name "custom.el" state)

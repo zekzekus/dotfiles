@@ -4,5 +4,8 @@
 (tool-bar-mode -1)
 (scroll-bar-mode -1)
 
+(defvar zek-editor-directory "emacs-vanilla/")
 (require 'xdg)
-(startup-redirect-eln-cache (expand-file-name "emacs-vanilla/eln-cache" (xdg-cache-home)))
+(when (boundp 'native-comp-eln-load-path)
+  (startup-redirect-eln-cache
+   (expand-file-name (concat zek-editor-directory "eln-cache") (xdg-cache-home))))

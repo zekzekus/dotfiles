@@ -9,6 +9,19 @@ To share buffers between frames, start a named server with `emacs --daemon=vanil
 Use `emacsclient -s vanilla -c` for a GUI frame or `emacsclient -s vanilla -t`
 for a terminal. The server is optional and doesn't start at login.
 
+## Neomacs on x86-64 Linux
+
+Launch **NEO Emacs** from the app launcher or run `neomacs` for the experimental
+[GPU frontend](https://github.com/eval-exec/neomacs). Use `neomacs -nw` for a
+terminal. `emacs` and `emacsclient` still run GNU Emacs. `make update-neomacs`
+refreshes just the Neomacs pin. To include Wayland window warnings about optional
+protocols when troubleshooting, run `RUST_LOG=warn neomacs`.
+
+Both editors share live Lisp, themes, Nix packages, grammars and `~/org/` notes.
+Neomacs keeps history in `~/.config/neomacs/` and its recovery files, locks,
+customizations and Org-roam database in `~/.local/state/neomacs/`. Avoid editing
+the same file in both editors because their locks are separate.
+
 ## Space is the leader
 
 In normal or visual state, press Space and pause to see named groups in

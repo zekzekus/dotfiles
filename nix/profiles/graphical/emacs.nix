@@ -5,6 +5,8 @@
   ...
 }: let
   link = name: config.lib.file.mkOutOfStoreSymlink "${common.dotfilesDir}/emacs/${name}";
+  enableNeomacs = pkgs.stdenv.hostPlatform.system == "x86_64-linux";
+  deps = config.programs.emacs.finalPackage.deps;
   # Keep both extensions on the same Ghostel, without nixpkgs' Zig build.
   ghostelPackages = epkgs:
     epkgs.overrideScope (_: prev: {
@@ -117,15 +119,30 @@ in {
       ];
   };
 
-  # Link individual entries so Emacs writes generated files outside the checkout.
-  xdg.configFile = {
-    "emacs/early-init.el".source = link "early-init.el";
-    "emacs/init.el".source = link "init.el";
-    "emacs/lisp".source = link "lisp";
-    "emacs/themes".source = link "themes";
-    "emacs/parinfer-rust/${parinfer.name}".source = pkgs.fetchurl {
-      url = "https://github.com/justinbarclay/parinfer-rust-emacs/releases/download/v${parinferVersion}/${parinfer.name}";
-      inherit (parinfer) hash;
+  home.packages = pkgs.lib.optional enableNeomacs (import ../../modules/packages/neomacs.nix {inherit pkgs;});
+
+  # Link individual entries so each editor writes generated files outside the checkout.
+  xdg.configFile = let
+    shared = dir: {
+      "${dir}/init.el".source = link "init.el";
+      "${dir}/lisp".source = link "lisp";
+      "${dir}/themes".source = link "themes";
+      "${dir}/parinfer-rust/${parinfer.name}".source = pkgs.fetchurl {
+        url = "https://github.com/justinbarclay/parinfer-rust-emacs/releases/download/v${parinferVersion}/${parinfer.name}";
+        inherit (parinfer) hash;
+      };
     };
-  };
+  in
+    shared "emacs"
+    // {"emacs/early-init.el".source = link "early-init.el";}
+    // pkgs.lib.optionalAttrs enableNeomacs (shared "neomacs"
+      // {
+        "neomacs/early-init.el".text = ''
+          ;;; early-init.el --- Neomacs startup -*- lexical-binding: t; -*-
+          (defvar zek-editor-directory "neomacs/")
+          (setq package-directory-list '("${deps}/share/emacs/site-lisp/elpa"))
+          (add-to-list 'treesit-extra-load-path "${deps}/lib/")
+          (load "${link "early-init.el"}" nil t t)
+        '';
+      });
 }

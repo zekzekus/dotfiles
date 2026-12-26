@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+nix_file="$(cd "$(dirname "$0")/.." && pwd)/nix/modules/packages/neomacs.nix"
+# shellcheck source=scripts/update-common.sh
+source "$(dirname "$0")/update-common.sh"
+
+repo=eval-exec/neomacs
+tag=$(github_tag "https://api.github.com/repos/$repo/releases/latest")
+[[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "invalid Neomacs tag: $tag"
+version=${tag#v}
+asset="neomacs-$version-x86_64-unknown-linux-gnu.tar.gz"
+echo "Neomacs $tag"
+sri=$(download_hash "https://github.com/$repo/releases/download/$tag/$asset")
+[[ "$sri" =~ ^sha256-[a-zA-Z0-9+/]{43}=$ ]] || fail "invalid archive hash: $sri"
+
+if ! awk -F '"' -v version="$version" -v hash="$sri" '
+  BEGIN { OFS = "\"" }
+  /version = "/ { versions++; old_version = $2; $2 = version }
+  /hash = "sha256-/ { hashes++; old_hash = $2; $2 = hash }
+  { print }
+  END {
+    if (versions != 1 || hashes != 1) exit 1
+    if (old_version == version && old_hash != hash) {
+      print "changed hash for unchanged release: " version > "/dev/stderr"
+      exit 1
+    }
+  }
+' "$nix_file" > "$work/pin"; then
+  fail "expected one consistent version and hash in $nix_file; pin unchanged"
+fi
+
+install_pin

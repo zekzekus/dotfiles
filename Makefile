@@ -1,4 +1,4 @@
-.PHONY: help doctor keys home home-build darwin darwin-build brew-upgrade nixos nixos-build update update-amp update-amp-acp update-grokbot update-helium update-emacs update-pinned install-plan check fmt clean
+.PHONY: help doctor keys home home-build darwin darwin-build brew-upgrade nixos nixos-build update update-amp update-amp-acp update-grokbot update-helium update-neomacs update-emacs update-pinned install-plan check fmt clean
 
 USER := $(shell whoami)
 HOST := $(shell hostname -s)
@@ -26,7 +26,8 @@ help:
 	@echo "  make update-amp-acp - Pin amp-acp.nix to latest amp-acp release"
 	@echo "  make update-grokbot - Pin grokbot.nix to latest stable Grok Bot release"
 	@echo "  make update-helium - Pin helium.nix to latest helium-linux release"
-	@echo "  make update-pinned - Update the four pinned applications only"
+	@echo "  make update-neomacs - Pin Neomacs to the latest stable release"
+	@echo "  make update-pinned - Update pinned applications only"
 	@echo "  make update-emacs  - Refresh Ghostel and Parinfer modules for the current lock"
 	@echo "  make install-plan HOST=nixos - Read-only install preview: disks to erase and keep"
 	@echo "  make install HOST=nixos - Live installer only: confirm a blank disk and install recovery (ERASE=1 allows a used disk)"
@@ -128,9 +129,12 @@ update-grokbot:
 update-helium:
 	@./scripts/update-helium
 
+update-neomacs:
+	@./scripts/update-neomacs
+
 # Keep the documented order even when invoked with make -j.
 .NOTPARALLEL: update-pinned
-update-pinned: update-amp update-amp-acp update-grokbot update-helium
+update-pinned: update-amp update-amp-acp update-grokbot update-helium update-neomacs
 
 # A live installer's own hostname is `nixos` too. Only accept an explicit HOST.
 .PHONY: install install-finish bootstrap enroll-age

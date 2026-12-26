@@ -61,14 +61,16 @@ make update-amp
 make update-amp-acp
 make update-grokbot
 make update-helium
+make update-neomacs
 # Flake inputs only:
 nix flake update
 # One flake input, for example:
 nix flake update rex
 ```
 
-`make update` runs `update-amp`, `update-amp-acp`, `update-grokbot`, and
-`update-helium` in that order, then `nix flake update`, then `update-emacs`.
+`make update` runs `update-amp`, `update-amp-acp`, `update-grokbot`,
+`update-helium` and `update-neomacs` in that order, then `nix flake update`,
+then `update-emacs`.
 It stops on failure and is **not atomic**: earlier edits remain for review. Fix the
 reported problem and rerun the failing target before continuing. Each app
 updater validates release data and all expected replacement fields before
