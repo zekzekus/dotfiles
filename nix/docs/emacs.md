@@ -23,7 +23,7 @@ which-key. `SPC m` shows commands for the current mode where available.
 | `s s`, `s i`, `s B` | Search lines, jump to symbol, search all buffers |
 | `p p`, `p c`, `g g` | Switch project, compile project, Magit status |
 | `o t`, `o T`, `o l` | Toggle project terminal, start a new terminal here, switch terminals |
-| `w`, `t l`, `t t` | Window commands, line numbers, cycle Kanagawabones / Menguless / Modus Operandi |
+| `w`, `t l`, `t t` | Window commands, line numbers, cycle Kanagawabones / Workstation Light / Workstation Dark |
 | `w u`, `w U`, `a` | Undo or redo a window layout change, act on the item at point |
 | `t p`, `m p` | Toggle Parinfer (also `C-,` in normal state), select algorithm while active |
 | `c l`, `c f`, `c x`, `c c` | Start Eglot, format, show diagnostics, compile |
