@@ -31,6 +31,7 @@ which-key. `SPC m` shows commands for the current mode where available.
 | --- | --- |
 | `:`, `h`, `x` | Run a command, help, scratch buffer |
 | `SPC`, `.` or `f f`, `f s` | Find in project, find anywhere, save |
+| `f t`, `f d` | Toggle the project file tree, browse a directory |
 | `,`, `b b`, `` ` `` | Project buffers, all buffers, last buffer |
 | `/`, `*`, `'` | Search project, search for symbol at point, repeat last Vertico session |
 | `s s`, `s i`, `s B` | Search lines, jump to symbol, search all buffers |
@@ -54,7 +55,8 @@ In normal state, `gd` jumps to a definition, `gD` asks Eglot for the declaration
 and `gr` finds references. Without Eglot or CIDER, dumb-jump searches the project
 for definitions. `gcc` or `gc` with a motion toggles comments; `ys`, `cs` and `ds`
 add, change and delete surrounding pairs. In Org insert state, `C-c C-r` inserts
-a Roam node.
+a Roam node. Dired buffers use Dirvish: `TAB` expands or collapses a folder in
+place and `q` closes the session.
 
 `SPC a` lists actions for the item at point; in the minibuffer use `C-.`. To edit
 search results in bulk, press `C-c C-e` in a `SPC /` search, then `i` to edit

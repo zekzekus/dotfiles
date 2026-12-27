@@ -80,6 +80,16 @@ Otherwise return nil, so Ghostel replaces the selected window."
         (consult-ghostel))
     (consult-ghostel)))
 
+(use-package dirvish
+  :init (dirvish-override-dired-mode)
+  :custom
+  (dirvish-attributes '(subtree-state file-size))
+  (dirvish-hide-cursor nil)
+  :config
+  (evil-define-key 'normal dirvish-mode-map
+    (kbd "TAB") #'dirvish-subtree-toggle
+    "q" #'dirvish-quit))
+
 (use-package vertico
   :bind (:map vertico-map
               ("C-j" . vertico-next)

@@ -78,6 +78,7 @@ in {
         marginalia
         consult
         corfu
+        dirvish
         dumb-jump
         embark
         embark-consult

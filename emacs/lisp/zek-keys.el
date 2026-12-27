@@ -18,7 +18,7 @@
   "w" evil-window-map
   "h" help-map
   "f" (define-keymap
-        "f" #'find-file "s" #'save-buffer "d" #'dired)
+        "f" #'find-file "s" #'save-buffer "d" #'dired "t" #'dirvish-side)
   "b" (define-keymap
         "b" #'consult-buffer "d" #'kill-current-buffer "i" #'ibuffer)
   "s" (define-keymap
@@ -54,6 +54,7 @@
 ;; Match commands so aliases share labels and local leaders can reuse keys.
 (defconst zek-leader-labels
   '((find-file . "Find file") (save-buffer . "Save file") (dired . "Browse directory")
+    (dirvish-side . "Toggle file tree")
     (consult-buffer . "Switch buffer") (kill-current-buffer . "Kill buffer")
     (ibuffer . "Manage buffers") (consult-line . "Search lines")
     (consult-imenu . "Jump to symbol") (zek-search-all-buffers . "Search all buffers")
