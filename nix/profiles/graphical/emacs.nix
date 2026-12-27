@@ -1,9 +1,19 @@
 {
+  autolith,
   common,
   config,
   pkgs,
   ...
 }: let
+  # Upstream's sly and agent-shell integration, from the locked flake input.
+  autolithEmacs = epkgs:
+    epkgs.melpaBuild {
+      pname = "autolith";
+      version = pkgs.lib.fileContents "${autolith}/VERSION";
+      src = "${autolith}/lodes/emacs";
+      files = ''("autolith.el")'';
+      packageRequires = with epkgs; [sly agent-shell];
+    };
   link = name: config.lib.file.mkOutOfStoreSymlink "${common.dotfilesDir}/emacs/${name}";
   enableNeomacs = pkgs.stdenv.hostPlatform.system == "x86_64-linux";
   deps = config.programs.emacs.finalPackage.deps;
@@ -84,6 +94,9 @@ in {
         embark-consult
         magit
         envrc
+        sly
+        agent-shell
+        (autolithEmacs epkgs)
         clojure-mode
         parinfer-rust-mode
         cider
@@ -120,7 +133,10 @@ in {
       ];
   };
 
-  home.packages = pkgs.lib.optional enableNeomacs (import ../../modules/packages/neomacs.nix {inherit pkgs;});
+  # Autolith's default package bundles the terminal client with the AUI GUI.
+  home.packages =
+    [autolith.packages.${pkgs.stdenv.hostPlatform.system}.default]
+    ++ pkgs.lib.optional enableNeomacs (import ../../modules/packages/neomacs.nix {inherit pkgs;});
 
   # Link individual entries so each editor writes generated files outside the checkout.
   xdg.configFile = let
@@ -136,6 +152,7 @@ in {
   in
     shared "emacs"
     // {"emacs/early-init.el".source = link "early-init.el";}
+    // {"autolith/init.lisp".source = config.lib.file.mkOutOfStoreSymlink "${common.dotfilesDir}/autolith/init.lisp";}
     // pkgs.lib.optionalAttrs enableNeomacs (shared "neomacs"
       // {
         "neomacs/early-init.el".text = ''

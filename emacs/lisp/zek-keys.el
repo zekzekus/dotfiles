@@ -28,7 +28,8 @@
         "/" #'consult-ripgrep "k" #'project-kill-buffers "c" #'project-compile)
   "g g" #'magit-status
   "o" (define-keymap
-        "t" #'zek-toggle-terminal "T" #'ghostel-new "l" #'zek-switch-terminal)
+        "t" #'zek-toggle-terminal "T" #'ghostel-new "l" #'zek-switch-terminal
+        "a" #'autolith-agent-shell "A" #'autolith-ide)
   "c" (define-keymap
         "l" #'eglot "f" #'eglot-format-buffer "x" #'flymake-show-buffer-diagnostics
         "d" #'xref-find-definitions "D" #'xref-find-references
@@ -45,7 +46,7 @@
 (which-key-add-key-based-replacements
   "SPC b" "Buffers"  "SPC c" "Code"     "SPC f" "Files"   "SPC g" "Git"
   "SPC h" "Help"     "SPC m" "Lisp"     "SPC n" "Notes"   "SPC p" "Projects"
-  "SPC o" "Terminals"
+  "SPC o" "Terminals and agents"
   "SPC q" "Quit"     "SPC s" "Search"   "SPC t" "Toggles" "SPC w" "Windows"
   "SPC SPC" "Find project file" "SPC ," "Project buffers" "SPC `" "Last buffer"
   "SPC a" "Act on target" "SPC :" "Run command" "SPC ." "Find file" "SPC /" "Search project"
@@ -64,6 +65,7 @@
     (magit-status . "Git status") (save-buffers-kill-terminal . "Quit Emacs")
     (zek-toggle-terminal . "Toggle project terminal")
     (ghostel-new . "New terminal here") (zek-switch-terminal . "Switch terminal")
+    (autolith-agent-shell . "Talk to Autolith") (autolith-ide . "Autolith IDE with sly")
 
     (eglot . "Start language server") (eglot-format-buffer . "Format buffer")
     (flymake-show-buffer-diagnostics . "Show diagnostics")

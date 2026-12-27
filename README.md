@@ -56,6 +56,7 @@ this is not a drop-in installer for someone else's machine. Start with the
 │   └── docs/                  # New hosts, architecture, maintenance, and credential guides
 │
 ├── emacs/                     # Vanilla Emacs Lisp and themes (live-linked via HM)
+├── autolith/                  # Autolith init.lisp: Emacs and sly lode (live-linked via HM)
 ├── nvim/                      # Neovim configuration (Lua, live-linked via HM)
 ├── tmuxinator/                # tmuxinator project templates (live-linked via HM)
 ├── rex/                       # Rex init.lua: gg/gk/gp/gb project actions (live-linked via HM)
@@ -171,6 +172,7 @@ builder details, inputs, and where a change belongs.
 **`graphical` profile** *(opt-in -- any host with a display)*
 - [Vanilla Emacs](./nix/docs/emacs.md) (PGTK on Linux, native NS on macOS) with Evil, CIDER, Org-roam and Kanagawabones. Run `emacs` or `emacs -nw`.
 - Experimental [Neomacs](./nix/docs/emacs.md#neomacs-on-x86-64-linux) alongside GNU Emacs on x86-64 Linux.
+- [Autolith](./nix/docs/emacs.md#autolith) Lisp agent with its `aui` GUI, plus sly and agent-shell integration in both Emacs builds.
 - Ghostty terminal, Obsidian (cross-platform)
 - AWS CLI with 1Password-sourced keys and MFA-protected role profiles
 - Linux adds: Delta, Amp, Claude and ChatGPT desktop, Slack (x86_64), Chromium, Zed, OBS Studio (PipeWire capture), Radicle, media viewers, helium and Grok Bot (x86_64), 1Password GUI autostart

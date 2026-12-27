@@ -22,6 +22,33 @@ Neomacs keeps history in `~/.config/neomacs/` and its recovery files, locks,
 customizations and Org-roam database in `~/.local/state/neomacs/`. Avoid editing
 the same file in both editors because their locks are separate.
 
+## Autolith
+
+The graphical profile installs [Autolith](https://lambda-symbolics.com/autolith/docs),
+a self-modifying agent that runs inside a live Common Lisp image. The package
+provides the `autolith` terminal client and `aui`, its graphical client. Sign in
+once with `autolith auth <provider>`, such as `anthropic` or `chatgpt`.
+
+In Emacs or Neomacs, `SPC o a` opens a conversation through agent-shell to the
+right of the current window, with access to your buffers through the editor's
+server. `SPC o A` (`M-x autolith-ide`) also connects a sly REPL to the agent's
+own Lisp image, then puts code on the left, the agent on the right and the REPL
+along the bottom. The first start compiles Slynk and takes a while. After an
+Autolith checkpoint, run `M-x autolith-ide-reconnect`.
+
+Both need the `autolith-emacs` lode, which the [live-linked
+`init.lisp`](../../autolith/init.lisp) declares. Autolith keeps a world
+running in the background and reads `init.lisp` and the Slynk settings only
+when it starts one. If sly doesn't connect, close the Autolith buffers, run
+`(stop-server)` in `autolith`, and press `SPC o A` again.
+
+GNU Emacs and Neomacs start separate servers, `emacs-vanilla` and `neomacs`,
+so the agent edits the editor that launched it.
+
+Nix fetches Autolith from its upstream CI cache, which the NixOS host trusts.
+`make update` refreshes it with the other flake inputs; `nix flake update autolith`
+refreshes just Autolith.
+
 ## Space is the leader
 
 In normal or visual state, press Space and pause to see named groups in
@@ -37,6 +64,7 @@ which-key. `SPC m` shows commands for the current mode where available.
 | `s s`, `s i`, `s B` | Search lines, jump to symbol, search all buffers |
 | `p p`, `p c`, `g g` | Switch project, compile project, Magit status |
 | `o t`, `o T`, `o l` | Toggle project terminal, start a new terminal here, switch terminals |
+| `o a`, `o A` | Talk to Autolith, open the Autolith IDE with sly |
 | `w`, `t l`, `t t` | Window commands, line numbers, cycle Kanagawabones / Workstation Light / Workstation Dark |
 | `w u`, `w U`, `a` | Undo or redo a window layout change, act on the item at point |
 | `t p`, `m p` | Toggle Parinfer (also `C-,` in normal state), select algorithm while active |

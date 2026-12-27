@@ -96,4 +96,16 @@
              cider-load-buffer cider-ns-reload cider-test-run-test cider-test-run-ns-tests
              cider-doc cider-find-var))
 
+;; Autolith edits buffers through this editor's server, so Neomacs and GNU Emacs
+;; need separate sockets. A named daemon keeps its own name.
+(unless (daemonp)
+  (setq server-name (string-trim-right zek-editor-directory "/")))
+
+;; Open agents beside the current window, as terminals do.
+(use-package agent-shell
+  :defer t
+  :custom
+  (agent-shell-display-action
+   '((display-buffer-reuse-window display-buffer-in-direction) (direction . right))))
+
 (provide 'zek-development)

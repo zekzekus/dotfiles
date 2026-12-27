@@ -316,8 +316,15 @@ in {
     settings = {
       experimental-features = ["nix-command" "flakes"];
       trusted-users = ["root" common.username];
-      extra-substituters = ["https://install.determinate.systems"];
-      extra-trusted-public-keys = ["cache.flakehub.com-3:hJuILl5sVK4iKm86JzgdXW12Y2Hwd5G07qKtHTOcDCM="];
+      # Autolith's CI cache serves its prebuilt SBCL images (graphical profile).
+      extra-substituters = [
+        "https://install.determinate.systems"
+        "https://ci.chakany.systems/projects/autolith/nix-cache"
+      ];
+      extra-trusted-public-keys = [
+        "cache.flakehub.com-3:hJuILl5sVK4iKm86JzgdXW12Y2Hwd5G07qKtHTOcDCM="
+        "ci.chakany.systems-1:ddcAi38+Jg66LGr9n74yz4Qb5iBTRdBxMWk6exKKJyc="
+      ];
       cores = 0;
       eval-cores = 0;
       keep-outputs = true;
