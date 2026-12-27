@@ -14,7 +14,6 @@
 }: {
   imports =
     [
-      ./acme.nix
       ./awscli.nix
       ./emacs.nix
       ./ghostty.nix
