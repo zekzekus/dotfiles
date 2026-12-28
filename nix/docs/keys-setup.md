@@ -7,15 +7,18 @@ sequence. Examples use Nushell.
 
 ## How it works
 
-Every machine uses the same SSH key and GPG signing key. 1Password holds the
+Every machine uses the same SSH keys and GPG signing key. 1Password holds the
 backups and is used **once per machine** to copy them out; daily use never
 touches it:
 
-- **SSH**: the key lives in `~/.ssh/id_<type>` with a passphrase. On Linux, Home
-  Manager runs the OpenSSH agent as a user service; on macOS, the system agent
-  is used. `AddKeysToAgent yes` loads the key on first use, so the passphrase is
-  asked once per login. On macOS, `UseKeychain yes` stores it in the login
-  Keychain, so it is not asked again after reboots.
+- **SSH**: the main key lives in `~/.ssh/id_<type>` with a passphrase.
+  `gitlab.com` uses a separate post-quantum `ssh-mldsa44-ed25519` key in
+  `~/.ssh/id_mldsa44_ed25519`; SSH offers only that key there and accepts only
+  GitLab's hybrid host key. Both platforms use Nix OpenSSH 10.6 or later,
+  because macOS's own ssh and agent cannot use the GitLab key. Home Manager
+  runs the OpenSSH agent as a systemd user service on Linux and a launchd agent
+  on macOS. `AddKeysToAgent yes` loads each key on first use, so each
+  passphrase is asked once per login.
 - **GPG**: the signing key is imported into `~/.gnupg`. gpg-agent caches its
   passphrase for up to three days (259200 seconds; an agent restart or reboot
   clears it sooner). On macOS, pinentry's **Save in Keychain** checkbox removes
@@ -26,10 +29,10 @@ The private age key used by SOPS is a third, independent credential; see
 
 | Configuration | Responsibility |
 | --- | --- |
-| `nix/modules/programs/ssh.nix` | SSH config, Linux OpenSSH agent, macOS Keychain |
+| `nix/modules/programs/ssh.nix` | Nix OpenSSH, SSH config, OpenSSH agent |
 | `nix/profiles/wayland/system.nix` | Disables GCR's competing SSH agent on NixOS desktops |
 | `nix/modules/programs/gpg.nix`, `git.nix` | gpg-agent and signing by default with key `2C96706D6F072125` |
-| `scripts/restore-keys` (`make keys`) | One-time copy of both keys from 1Password |
+| `scripts/restore-keys` (`make keys`) | One-time copy of all keys from 1Password |
 | `nix/hosts/nixos/configuration.nix`, `nix/platforms/darwin/configuration.nix` | 1Password app and CLI |
 
 ## Restore keys on a new machine
@@ -53,7 +56,13 @@ terminal otherwise. It then:
    lists them and stops; rerun with `make keys SSH_ITEM=<ID>`. The exported key
    has no passphrase, so the script asks you to choose one and installs nothing
    without it.
-2. Streams the **GPG Private Key** and **GPG Ownertrust** Documents into
+2. Copies the **GitLab SSH Key** Document to `~/.ssh/id_mldsa44_ed25519` and
+   its `public key` field to the `.pub` beside it. 1Password SSH Key items
+   cannot hold this key type yet, so the Document keeps the key encrypted with
+   its own passphrase, the same on every machine; a key without one is
+   refused. Set `GITLAB_SSH_DOCUMENT` to the item ID when the title is
+   ambiguous.
+3. Streams the **GPG Private Key** and **GPG Ownertrust** Documents into
    `gpg --import` and `gpg --import-ownertrust` for git's configured signing
    key. Set `GPG_KEY_DOCUMENT` / `GPG_TRUST_DOCUMENT` to item IDs when titles
    are ambiguous.
@@ -65,12 +74,19 @@ Then test both in a fresh terminal:
 
 ```nu
 ssh -T git@github.com
+ssh -T git@gitlab.com
 echo "test" | gpg --local-user 2C96706D6F072125 --clearsign
 ```
 
-GitHub should say `Hi zekzekus! You've successfully authenticated...`. The
-command normally exits with status 1 because GitHub offers no shell; judge the
-message. `ssh-add -l` afterwards lists the loaded key. The signing test must
+GitHub should say `Hi zekzekus! You've successfully authenticated...` and
+GitLab `Welcome to GitLab, @<username>!`. Both commands may exit non-zero
+because neither host offers a shell; judge the message. On the first GitLab
+connection, accept the host key only if its fingerprint is
+`SHA256:GPQejtZppT30ZIAkUg/zDhPJ8CDF7Zrn7bBE0EJO+co` (MLDSA44-ED25519). If
+`known_hosts` still holds an older GitLab key, ssh reports **REMOTE HOST
+IDENTIFICATION HAS CHANGED** with that fingerprint; run
+`ssh-keygen -R gitlab.com` and connect again. `ssh-add -l` afterwards lists
+the loaded keys. The signing test must
 produce a signed message; a successful rebuild alone cannot prove signing.
 
 File-based SSH keys referenced by the encrypted hosts config are separate;
@@ -90,7 +106,17 @@ gpg --export-secret-keys --armor 2C96706D6F072125 | op document create - --title
 gpg --export-ownertrust | op document create - --title "GPG Ownertrust"
 ```
 
-Verify that `make keys` can restore both on a trusted recovery machine before
+Create the GitLab key with a passphrase, back it up as a Document with its
+public key in a `public key` field, and add the `.pub` to GitLab under
+**Preferences → SSH Keys**:
+
+```nu
+ssh-keygen -t mldsa44-ed25519 -C "zekzekus@gmail.com" -f ~/.ssh/id_mldsa44_ed25519
+op document create ~/.ssh/id_mldsa44_ed25519 --title "GitLab SSH Key"
+op item edit "GitLab SSH Key" $"public key[text]=(open --raw ~/.ssh/id_mldsa44_ed25519.pub | str trim)"
+```
+
+Verify that `make keys` can restore all of them on a trusted recovery machine before
 retiring any original key. Keep password manager recovery access and the
 separate age backup independent of one device.
 
@@ -98,7 +124,9 @@ separate age backup independent of one device.
 
 ### Agent unavailable
 
-On Linux, check the managed agent and the socket in a fresh login:
+Check the managed agent and the socket in a fresh login. On macOS, use
+`launchctl print gui/(id -u)/org.nix-community.home.ssh-agent` instead of
+`systemctl`:
 
 ```nu
 systemctl --user status ssh-agent
@@ -106,15 +134,17 @@ $env.SSH_AUTH_SOCK
 ssh-add -l
 ```
 
-`SSH_AUTH_SOCK` should be `$XDG_RUNTIME_DIR/ssh-agent`, unless the session
-came in over SSH with agent forwarding, which is kept. On macOS it points at the
-launchd-managed system agent.
+`SSH_AUTH_SOCK` should be `$XDG_RUNTIME_DIR/ssh-agent` on Linux and
+`ssh-agent` under `getconf DARWIN_USER_TEMP_DIR` on macOS, unless the session
+came in over SSH with agent forwarding, which is kept. `which ssh` should
+resolve to a Nix store path, not `/usr/bin/ssh`.
 
 ### Asked for the SSH passphrase every time
 
 Check that `ssh-add -l` lists the key after the first use. If it does not,
 `SSH_AUTH_SOCK` points at a different or dead agent; open a fresh login. To load
-the key up front, run `ssh-add` (on macOS, `ssh-add --apple-use-keychain`).
+the keys up front, run `ssh-add` (add `~/.ssh/id_mldsa44_ed25519` explicitly
+if the default list misses it).
 
 ### SSH succeeds but signing fails
 

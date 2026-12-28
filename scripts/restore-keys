@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Copy the SSH and GPG signing keys out of 1Password once per machine. After
+# Copy the SSH keys and GPG signing key out of 1Password once per machine. After
 # this, the OpenSSH agent and gpg-agent serve them; 1Password is not involved.
 # Run after first activation (git's signing key comes from the managed config).
 # Existing keys are never overwritten. Bash 3.2 compatible for macOS.
@@ -12,6 +12,9 @@ Usage: make keys [SSH_ITEM=<1Password item title or ID>]
 
 SSH: copies the 1Password "SSH Key" item to ~/.ssh/id_<type> and requires a
 passphrase on it. SSH_ITEM may be omitted when exactly one SSH Key item exists.
+GitLab SSH: copies the passphrase-protected key in the "GitLab SSH Key"
+Document (override with GITLAB_SSH_DOCUMENT) to ~/.ssh/id_mldsa44_ed25519 and
+its "public key" field to the .pub beside it.
 GPG: imports the "GPG Private Key" and "GPG Ownertrust" Documents (override
 with GPG_KEY_DOCUMENT / GPG_TRUST_DOCUMENT) for git's configured signing key.
 EOF
@@ -27,6 +30,7 @@ while [[ $# -gt 0 ]]; do
     *) usage >&2; exit 2 ;;
   esac
 done
+gitlab_ssh_document=${GITLAB_SSH_DOCUMENT:-GitLab SSH Key}
 gpg_key_document=${GPG_KEY_DOCUMENT:-GPG Private Key}
 gpg_trust_document=${GPG_TRUST_DOCUMENT:-GPG Ownertrust}
 
@@ -42,6 +46,34 @@ if ! op whoami >/dev/null 2>&1; then
   eval "$(op signin)"
   op whoami >/dev/null || die "1Password CLI sign-in failed."
 fi
+
+# Succeeds when $1 already holds the key with public key $2, fails when $1 is
+# absent, and stops when $1 holds a different key.
+key_installed() {
+  local file=$1 public=$2
+  [[ -e "$file" ]] || return 1
+  if [[ -f "$file.pub" && "$(cut -d' ' -f1-2 "$file.pub")" == "$(printf '%s\n' "$public" | cut -d' ' -f1-2)" ]]; then
+    return 0
+  fi
+  die "$file exists and is not this key; move it aside first."
+}
+
+# Creates the private temporary file a key is restored into.
+stage_key() {
+  mkdir -p "$HOME/.ssh"
+  chmod 700 "$HOME/.ssh"
+  tmp=$(umask 077; mktemp "$HOME/.ssh/.restore-keys.XXXXXX")
+  # Remove the partially restored key on any failure, including Ctrl-C.
+  trap 'rm -f "$tmp"' EXIT
+}
+
+# Moves the staged key to $1 and writes public key $2 beside it.
+install_key() {
+  local file=$1 public=$2
+  printf '%s\n' "$public" > "$file.pub"
+  mv "$tmp" "$file"
+  trap - EXIT
+}
 
 restore_ssh() {
   if [[ -z "$ssh_item" ]]; then
@@ -64,12 +96,9 @@ restore_ssh() {
     *) die "Unsupported public key type in item '$ssh_item'." ;;
   esac
   file="$HOME/.ssh/id_$type"
-  if [[ -e "$file" ]]; then
-    if [[ -f "$file.pub" && "$(cut -d' ' -f1-2 "$file.pub")" == "$(printf '%s\n' "$public" | cut -d' ' -f1-2)" ]]; then
-      echo "SSH: $file already holds this key; skipping."
-      return
-    fi
-    die "$file exists and is not this key; move it aside first."
+  if key_installed "$file" "$public"; then
+    echo "SSH: $file already holds this key; skipping."
+    return
   fi
 
   # The field's secret reference lets `op read` export OpenSSH format.
@@ -77,11 +106,7 @@ restore_ssh() {
     sed -n 's/.*"reference": *"\(op:\/\/[^"]*\)".*/\1/p' | head -n 1)
   [[ -n "$reference" ]] || die "Could not resolve the private key reference of '$ssh_item'."
 
-  mkdir -p "$HOME/.ssh"
-  chmod 700 "$HOME/.ssh"
-  tmp=$(umask 077; mktemp "$HOME/.ssh/.restore-keys.XXXXXX")
-  # Remove the partially restored key on any failure, including Ctrl-C.
-  trap 'rm -f "$tmp"' EXIT
+  stage_key
   op read --force --out-file "$tmp" "$reference?ssh-format=openssh" >/dev/null
   chmod 600 "$tmp"
   if ssh-keygen -y -P '' -f "$tmp" >/dev/null 2>&1; then
@@ -91,10 +116,33 @@ restore_ssh() {
       die "The key must have a passphrase; nothing was installed."
     fi
   fi
-  printf '%s\n' "$public" > "$file.pub"
-  mv "$tmp" "$file"
-  trap - EXIT
+  install_key "$file" "$public"
   echo "SSH: installed $file (the first ssh use per login asks for its passphrase)."
+}
+
+# 1Password SSH Key items cannot hold ssh-mldsa44-ed25519 keys, so this key is
+# a Document. It stays encrypted with its own passphrase end to end.
+restore_gitlab_ssh() {
+  local public file="$HOME/.ssh/id_mldsa44_ed25519"
+  public=$(op item get "$gitlab_ssh_document" --fields "label=public key") ||
+    die "Could not read the \"public key\" field of '$gitlab_ssh_document'."
+  case "$public" in
+    ssh-mldsa44-ed25519\ *) ;;
+    *) die "'$gitlab_ssh_document' does not hold an ssh-mldsa44-ed25519 public key." ;;
+  esac
+  if key_installed "$file" "$public"; then
+    echo "GitLab SSH: $file already holds this key; skipping."
+    return
+  fi
+
+  stage_key
+  op document get "$gitlab_ssh_document" --force --out-file "$tmp" >/dev/null
+  chmod 600 "$tmp"
+  if ssh-keygen -y -P '' -f "$tmp" >/dev/null 2>&1; then
+    die "'$gitlab_ssh_document' holds a key without a passphrase; nothing was installed."
+  fi
+  install_key "$file" "$public"
+  echo "GitLab SSH: installed $file (the first gitlab.com use per login asks for its passphrase)."
 }
 
 restore_gpg() {
@@ -114,4 +162,5 @@ restore_gpg() {
 }
 
 restore_ssh
+restore_gitlab_ssh
 restore_gpg

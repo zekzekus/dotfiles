@@ -166,7 +166,7 @@ builder details, inputs, and where a change belongs.
 - Git with delta, difftastic, lazygit, jujutsu (jj), lazyjj, jjui
 - direnv, atuin (shell history), zoxide, yazi
 - ripgrep, fd, fzf, bat, btop, fastfetch
-- SSH via the OpenSSH agent, GPG signing, and an encrypted SSH host list (sops-nix)
+- Nix OpenSSH with its agent, a post-quantum GitLab key, GPG signing, and an encrypted SSH host list (sops-nix)
 - devenv
 
 **`graphical` profile** *(opt-in -- any host with a display)*

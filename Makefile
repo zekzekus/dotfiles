@@ -13,7 +13,7 @@ help:
 	@echo ""
 	@echo "Available commands:"
 	@echo "  make doctor        - Read-only preflight (RUNTIME=1 adds post-login readiness checks)"
-	@echo "  make keys          - Restore SSH + GPG signing keys from 1Password (once per machine)"
+	@echo "  make keys          - Restore SSH (incl. GitLab) + GPG signing keys from 1Password (once per machine)"
 	@echo "  make home          - Switch standalone home-manager (Linux; not used on Darwin)"
 	@echo "  make home-build    - Plan standalone home-manager (dry-run, does not build)"
 	@echo "  make darwin        - Rebuild nix-darwin system (macOS; includes Home Manager)"
