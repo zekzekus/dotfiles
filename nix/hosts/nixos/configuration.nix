@@ -319,10 +319,12 @@ in {
       # Autolith's CI cache serves its prebuilt SBCL images (graphical profile).
       extra-substituters = [
         "https://install.determinate.systems"
+        "https://devenv.cachix.org"
         "https://ci.chakany.systems/projects/autolith/nix-cache"
       ];
       extra-trusted-public-keys = [
         "cache.flakehub.com-3:hJuILl5sVK4iKm86JzgdXW12Y2Hwd5G07qKtHTOcDCM="
+        "devenv.cachix.org-1:w1cLUi8dv3hnoSPGAuibQv+f9TZLr6cv/Hm9XgU50cw="
         "ci.chakany.systems-1:ddcAi38+Jg66LGr9n74yz4Qb5iBTRdBxMWk6exKKJyc="
       ];
       cores = 0;

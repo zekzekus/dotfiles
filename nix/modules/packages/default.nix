@@ -1,6 +1,7 @@
 {
   hey-cli,
   basecamp-cli,
+  devenv,
   pkgs,
   ...
 }: {
@@ -20,7 +21,7 @@
     hunk
 
     # development tools
-    devenv
+    devenv.packages.${pkgs.stdenv.hostPlatform.system}.default
     sqlit-tui
 
     (callPackage ./amp.nix {})

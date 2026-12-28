@@ -167,7 +167,7 @@ builder details, inputs, and where a change belongs.
 - direnv, atuin (shell history), zoxide, yazi
 - ripgrep, fd, fzf, bat, btop, fastfetch
 - Nix OpenSSH with its agent, a post-quantum GitLab key, GPG signing, and an encrypted SSH host list (sops-nix)
-- devenv
+- devenv from the upstream `latest` flake, with its own nixpkgs pin to match `devenv.cachix.org`
 
 **`graphical` profile** *(opt-in -- any host with a display)*
 - [Vanilla Emacs](./nix/docs/emacs.md) (PGTK on Linux, native NS on macOS) with Evil, CIDER, Org-roam and Kanagawabones. Run `emacs` or `emacs -nw`.

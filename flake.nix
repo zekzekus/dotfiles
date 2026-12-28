@@ -5,11 +5,13 @@
     extra-substituters = [
       "https://nix-community.cachix.org"
       "https://hyprland.cachix.org"
+      "https://devenv.cachix.org"
       "https://ci.chakany.systems/projects/autolith/nix-cache"
     ];
     extra-trusted-public-keys = [
       "nix-community.cachix.org-1:mB9FSh9qf2dCimDSUo8Zy7bkq5CX+/rkCWyvRCYg3Fs="
       "hyprland.cachix.org-1:a7pgxzMz7+chwVL3/pzj6jIBMioiJM7ypFP8PwtkuGc="
+      "devenv.cachix.org-1:w1cLUi8dv3hnoSPGAuibQv+f9TZLr6cv/Hm9XgU50cw="
       "ci.chakany.systems-1:ddcAi38+Jg66LGr9n74yz4Qb5iBTRdBxMWk6exKKJyc="
     ];
   };
@@ -47,7 +49,8 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
-    # Keeps upstream's tested nixpkgs so its binary cache matches (see nixConfig).
+    # Keep upstream nixpkgs pins so the binary caches match (see nixConfig).
+    devenv.url = "github:cachix/devenv/latest";
     autolith.url = "github:lambda-symbolics/autolith";
 
     # Encrypted secrets (age-backed). Provides the home-manager `sops` module,
@@ -91,6 +94,7 @@
     rex,
     hey-cli,
     basecamp-cli,
+    devenv,
     llm-agents,
     delta-nix,
     autolith,
@@ -142,7 +146,7 @@
         overlays
         profileRegistry
         ;
-      extraHomeSpecialArgs = {inherit hey-cli basecamp-cli delta-nix autolith practicalli-clojure-cli-config;};
+      extraHomeSpecialArgs = {inherit hey-cli basecamp-cli devenv delta-nix autolith practicalli-clojure-cli-config;};
     };
 
     inherit (lib) mkNixosSystem mkRecoverySystem mkDarwinSystem mkHomeConfiguration;
