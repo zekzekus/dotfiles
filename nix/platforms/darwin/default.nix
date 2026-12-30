@@ -21,6 +21,8 @@ in {
 
     file = {
       ".config/karabiner".source = config.lib.file.mkOutOfStoreSymlink "${common.dotfilesDir}/macosx/karabiner";
+      ".config/omniwm/settings.luau".source = config.lib.file.mkOutOfStoreSymlink "${common.dotfilesDir}/macosx/omniwm/settings.luau";
+      ".config/omniwm/init.luau".source = config.lib.file.mkOutOfStoreSymlink "${common.dotfilesDir}/macosx/omniwm/init.luau";
       ".hammerspoon/init.lua".source = config.lib.file.mkOutOfStoreSymlink "${common.dotfilesDir}/macosx/hammerspoon/init.lua";
     };
 

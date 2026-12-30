@@ -99,6 +99,7 @@
       "hammerspoon"
       "helium-browser"
       "karabiner-elements"
+      "omniwm"
       "openvpn-connect"
       "raycast"
       "slack"

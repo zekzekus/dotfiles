@@ -66,7 +66,7 @@ this is not a drop-in installer for someone else's machine. Start with the
 ├── scripts/                   # Utility scripts (tmux project launchers, theme switchers)
 ├── agents/                    # Global AI-agent guidance, skills, and language conventions
 ├── ctags/                     # Universal Ctags config (symlinked via HM)
-├── macosx/                    # macOS-specific configs (Karabiner, Hammerspoon)
+├── macosx/                    # macOS-specific configs (Karabiner, Hammerspoon, OmniWM)
 ├── misc/                      # Historical configs (not installed)
 │
 ├── Makefile                   # Convenience commands
@@ -185,10 +185,11 @@ builder details, inputs, and where a change belongs.
 - Tray/session services: clipboard history (cliphist), automount (udiskie), network + Tailscale applets
 
 **`darwin` platform** *(macOS via nix-darwin)*
-- Aerospace tiling window manager (opt-in)
+- OmniWM installed via Homebrew, with [Niri layout](./macosx/omniwm/settings.luau) and [shortcuts](./macosx/omniwm/init.luau) live-linked by Home Manager. Choose **Skip Setup** on first launch to keep the files.
+  - Left ⌘ is Niri Mod; use right ⌘ for native shortcuts, including ⇧⌘3–5 screenshots. Left ⌘Esc pauses/resumes OmniWM shortcuts. When paused, ⌘Q quits the app again.
+- AeroSpace tiling window manager (alternative, disabled; run only one manager)
 - JankyBorders for window highlights (opt-in, currently disabled)
-- Karabiner-Elements key remapping
-- Hammerspoon automation
+- Karabiner-Elements keyboard swaps apply before OmniWM. Hammerspoon handles app shortcuts and pointer highlighting; Hyper is the full ⌃⌥⇧⌘ chord.
 - GUI apps as declared Homebrew casks via nix-homebrew (Amp, Claude, ChatGPT, Zed, Delta, Raycast, 1Password, Slack, Tailscale, …) plus Whisper Notes from the App Store
 - Touch ID for sudo
 
